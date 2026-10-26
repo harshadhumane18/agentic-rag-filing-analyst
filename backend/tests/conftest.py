@@ -13,6 +13,8 @@ from testcontainers.community.postgres import PostgresContainer
 
 from filing_analyst.db.engine import make_engine, make_sessionmaker
 
+pytest_plugins = ["tests.factories"]
+
 PG_IMAGE = "pgvector/pgvector:0.8.6-pg16"
 APP_PASSWORD = "app-test-pw"
 BACKEND = Path(__file__).resolve().parents[1]
