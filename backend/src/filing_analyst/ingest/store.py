@@ -19,15 +19,17 @@ from filing_analyst.ingest.tables import Cell, ParsedTable, render_table
 CHUNK_BATCH = 500
 
 FIND_BY_FILING = text(
-    "select id, content_hash, parser_version from documents where filing_accession = :k"
+    "select id, content_hash, parser_version, strategies from documents where filing_accession = :k"
 )
-FIND_BY_NOTE = text("select id, content_hash, parser_version from documents where note_id = :k")
+FIND_BY_NOTE = text(
+    "select id, content_hash, parser_version, strategies from documents where note_id = :k"
+)
 INSERT_DOCUMENT = text(
     "insert into documents (tenant_id, source_kind, filing_accession, note_id, title, "
     "company_cik, fiscal_year, fiscal_period, form, filed_date, text, content_hash, "
-    "parser_version) values (:tenant_id, :source_kind, :filing_accession, :note_id, :title, "
-    ":company_cik, :fiscal_year, :fiscal_period, :form, :filed_date, :text, :content_hash, "
-    ":parser_version) returning id"
+    "parser_version, strategies) values (:tenant_id, :source_kind, :filing_accession, :note_id, "
+    ":title, :company_cik, :fiscal_year, :fiscal_period, :form, :filed_date, :text, :content_hash, "
+    ":parser_version, :strategies) returning id"
 )
 INSERT_SECTION = text(
     "insert into sections (document_id, key, title, ordinal, char_start, char_end) "
@@ -61,6 +63,22 @@ class DocumentRow:
     text: str
     content_hash: bytes
     parser_version: str
+    strategies: list[str]
+
+
+@dataclass(frozen=True)
+class Existing:
+    id: UUID
+    content_hash: bytes
+    parser_version: str
+    strategies: frozenset[str]
+
+    def same_as(self, row: "DocumentRow") -> bool:
+        return (
+            self.content_hash == row.content_hash
+            and self.parser_version == row.parser_version
+            and self.strategies == frozenset(row.strategies)
+        )
 
 
 @dataclass(frozen=True)
@@ -89,14 +107,21 @@ def _vec(v: Sequence[float]) -> str:
     return "[" + ",".join(f"{x:.7g}" for x in v) + "]"
 
 
-async def existing_document(s: AsyncSession, row: DocumentRow) -> tuple[UUID, bytes, str] | None:
+async def existing_document(s: AsyncSession, row: DocumentRow) -> Existing | None:
     stmt, key = (
         (FIND_BY_FILING, row.filing_accession)
         if row.filing_accession
         else (FIND_BY_NOTE, row.note_id)
     )
     found = (await s.execute(stmt, {"k": key})).first()
-    return (UUID(str(found.id)), bytes(found.content_hash), found.parser_version) if found else None
+    if found is None:
+        return None
+    return Existing(
+        UUID(str(found.id)),
+        bytes(found.content_hash),
+        found.parser_version,
+        frozenset(found.strategies),
+    )
 
 
 async def write_document(
@@ -111,10 +136,10 @@ async def write_document(
         raise ValueError("one vector per chunk required")
     async with tenant_session(sm, tenant_id=row.tenant_id, user_id=None) as s:
         prev = await existing_document(s, row)
-        if prev and prev[1] == row.content_hash and prev[2] == row.parser_version:
-            return prev[0]
+        if prev and prev.same_as(row):
+            return prev.id
         if prev:
-            await s.execute(text("delete from documents where id = :i"), {"i": prev[0]})
+            await s.execute(text("delete from documents where id = :i"), {"i": prev.id})
         doc_id = UUID(str((await s.execute(INSERT_DOCUMENT, asdict(row))).scalar_one()))
         if sections:
             await s.execute(INSERT_SECTION, [{"d": doc_id} | asdict(sec) for sec in sections])

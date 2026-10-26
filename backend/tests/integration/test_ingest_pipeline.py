@@ -1,4 +1,3 @@
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,33 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import filing_analyst.ingest.pipeline as pipeline
 import filing_analyst.ingest.store as store
-from filing_analyst.corpus.manifest import load_concepts, load_corpus
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.ingest.pipeline import Deps, ingest_company, ingest_filing, load_xbrl
 from filing_analyst.jobs.worker import JobContext
-from filing_analyst.sec.client import EdgarClient
 from filing_analyst.sec.submissions import companyfacts_url, document_url, submissions_url
 from tests.embedders import HashEmbedder
 from tests.fixtures_util import SEC, filing_html, filing_index, load_json
-from tests.unit.sec.test_client import UA, FakeTime
 
 SM = async_sessionmaker[AsyncSession]
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 AAPL_10K = next(r for r in filing_index() if r["file"].startswith("aapl_10k"))
-
-
-@pytest.fixture
-async def deps(worker_sessionmaker: SM, tmp_path: Path) -> AsyncIterator[Deps]:
-    t = FakeTime()
-    edgar = EdgarClient(UA, 10.0, tmp_path, sleep=t.sleep, clock=t.clock)
-    yield Deps(
-        sm=worker_sessionmaker,
-        edgar=edgar,
-        embedder=HashEmbedder(),
-        corpus=load_corpus(CONFIG / "corpus.yaml"),
-        concepts=load_concepts(CONFIG / "concepts.yaml"),
-    )
-    await edgar.aclose()
 
 
 def ctx(kind: str, payload: dict[str, Any]) -> JobContext:
@@ -217,3 +199,53 @@ async def test_configured_strategies_only(deps: Deps, worker_sessionmaker: SM) -
     await ingest_filing(only, ctx("ingest_filing", filing_payload(AAPL_10K)))
     rows = await q(worker_sessionmaker, "select distinct strategy from chunks")
     assert [r.strategy for r in rows] == ["section_tables"]
+
+
+@respx.mock
+async def test_ingest_company_scope_uses_offset_and_flags_missing_10k(
+    deps: Deps, worker_sessionmaker: SM
+) -> None:
+    from filing_analyst.corpus.manifest import Company, Corpus
+    from tests.unit.sec.test_submissions import submissions
+
+    hd = Company(
+        ticker="HD",
+        cik="0000354950",
+        name="Home Depot",
+        sector="retail",
+        fiscal_year_end="0131",
+        fiscal_year_offset=-1,
+    )
+    respx.get(submissions_url(hd.cik)).mock(
+        return_value=httpx.Response(
+            200,
+            json=submissions(
+                [
+                    ("k21", "10-K", "2022-03-23", "2022-01-30", "k21.htm"),
+                    ("k22", "10-K", "2023-03-15", "2023-01-29", "k22.htm"),
+                    ("k23", "10-K", "2024-03-13", "2024-01-28", "k23.htm"),
+                    ("k24", "10-K", "2025-03-21", "2025-02-02", "k24.htm"),
+                ],
+                [],
+            ),
+        )
+    )
+    d = Deps(deps.sm, deps.edgar, deps.embedder, Corpus(companies=[hd]), deps.concepts)
+    await ingest_company(d, ctx("ingest_company", {"cik": hd.cik}))
+    accs = sorted(
+        j.payload["accession"]
+        for j in await q(worker_sessionmaker, "select payload from jobs where kind='ingest_filing'")
+    )
+    assert accs == ["k22", "k23", "k24"]
+
+    gap = hd.model_copy(update={"ticker": "LOW", "cik": "0000060667"})
+    respx.get(submissions_url(gap.cik)).mock(
+        return_value=httpx.Response(
+            200, json=submissions([("g23", "10-K", "2024-03-13", "2024-01-28", "g23.htm")], [])
+        )
+    )
+    d2 = Deps(deps.sm, deps.edgar, deps.embedder, Corpus(companies=[gap]), deps.concepts)
+    with pytest.raises(ValueError, match="missing 10-K"):
+        await ingest_company(
+            d2, ctx("ingest_company", {"cik": gap.cik, "fiscal_years": [2022, 2023]})
+        )

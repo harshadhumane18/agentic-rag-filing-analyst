@@ -21,6 +21,8 @@ class Company(BaseModel):
     name: str
     sector: Sector
     fiscal_year_end: str = Field(pattern=r"^(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$")
+    # company's own fiscal-year label minus the computed one (-1 for "named after start year")
+    fiscal_year_offset: int = Field(default=0, ge=-1, le=1)
 
 
 class Corpus(BaseModel):

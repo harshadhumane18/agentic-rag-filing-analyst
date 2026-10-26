@@ -43,8 +43,8 @@ def test_period_labels() -> None:
     assert fiscal_period_for(date(2023, 10, 1), date(2024, 9, 28), "0926") == (2024, "FY")
     assert fiscal_period_for(date(2023, 10, 1), date(2024, 3, 30), "0926") == (2024, "H1")
     assert fiscal_period_for(date(2023, 10, 1), date(2024, 6, 29), "0926") == (2024, "9M")
-    assert fiscal_period_for(None, date(2024, 9, 28), "0926") == (2024, "I")
-    assert fiscal_period_for(None, date(2024, 3, 30), "0926") == (2024, "I")
+    assert fiscal_period_for(None, date(2024, 9, 28), "0926") == (2024, "FY")
+    assert fiscal_period_for(None, date(2024, 3, 30), "0926") == (2024, "Q2")
 
 
 def test_irregular_duration_raises() -> None:

@@ -23,7 +23,7 @@ services:
     environment:
       FA_DATA_DIR: /data
     volumes:
-      - app-data:/data  # the seed writes demo note uploads here
+      - notes-data:/data/notes  # the seed writes demo note uploads here
     depends_on:
       db:
         condition: service_healthy
@@ -41,7 +41,8 @@ services:
       POSTGRES_PASSWORD: ""
       FA_DATA_DIR: /data
     volumes:
-      - app-data:/data  # note uploads are handed to the worker through this volume
+      - notes-data:/data/notes  # note uploads only; the SEC cache/models are worker-private
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -67,7 +68,9 @@ services:
       POSTGRES_PASSWORD: ""
       FA_DATA_DIR: /data
     volumes:
-      - app-data:/data
+      - worker-data:/data  # SEC cache + embedding model: only the worker can write them
+      - notes-data:/data/notes
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -85,6 +88,7 @@ services:
       - ollama:/root/.ollama
 
 volumes:
-  app-data:
+  worker-data:
+  notes-data:
   pgdata:
   ollama:

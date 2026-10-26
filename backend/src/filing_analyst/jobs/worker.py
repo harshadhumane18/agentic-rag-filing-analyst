@@ -31,6 +31,11 @@ class JobContext:
     requested_by: UUID | None
     attempt: int
     progress: Callable[[dict[str, Any]], Awaitable[None]] = field(repr=False)
+    max_attempts: int = 5
+
+    @property
+    def final_attempt(self) -> bool:
+        return self.attempt >= self.max_attempts
 
 
 Handler = Callable[[JobContext], Coroutine[Any, Any, None]]
@@ -50,6 +55,7 @@ class Worker:
         reap_every_s: float = 60.0,
         retry_base_s: int = 30,
         retry_cap_s: int = 600,
+        error_backoff_s: float = 5.0,
     ) -> None:
         self._q = JobQueue(sm)
         self._handlers = handlers
@@ -57,6 +63,7 @@ class Worker:
         self._poll, self._grace, self._reap_every = poll_s, grace_s, reap_every_s
         self._retry_base, self._retry_cap = retry_base_s, retry_cap_s
         self._inflight: dict[UUID, asyncio.Task[None]] = {}
+        self._error_backoff = error_backoff_s
 
     async def run(self, stop: asyncio.Event) -> None:
         slots = [asyncio.create_task(self._slot(stop, i)) for i in range(self._n)]
@@ -79,7 +86,13 @@ class Worker:
     async def _slot(self, stop: asyncio.Event, i: int) -> None:
         worker = f"{self._id}/{i}"
         while not stop.is_set():
-            job = await self._q.claim(worker, list(self._handlers), self._lease)
+            try:
+                job = await self._q.claim(worker, list(self._handlers), self._lease)
+            except Exception:  # DB blip: keep the slot alive instead of dying silently
+                log.warning("claim failed; retrying in %.1fs", self._error_backoff, exc_info=True)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), self._error_backoff)
+                continue
             if job is None:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), self._poll)
@@ -100,7 +113,14 @@ class Worker:
             await self._q.heartbeat(job.id, worker, self._lease, p)
 
         ctx = JobContext(
-            job.id, job.kind, job.payload, job.tenant_id, job.requested_by, job.attempts, progress
+            job.id,
+            job.kind,
+            job.payload,
+            job.tenant_id,
+            job.requested_by,
+            job.attempts,
+            progress,
+            job.max_attempts,
         )
         handler = asyncio.create_task(self._handlers[job.kind](ctx))
         beat = asyncio.create_task(self._heartbeat(job, worker, handler))
@@ -129,7 +149,12 @@ class Worker:
     async def _heartbeat(self, job: Job, worker: str, handler: asyncio.Task[None]) -> None:
         while True:
             await asyncio.sleep(max(1.0, self._lease / 3))
-            if not await self._q.heartbeat(job.id, worker, self._lease):
+            try:
+                alive = await self._q.heartbeat(job.id, worker, self._lease)
+            except Exception:  # transient error: keep beating; the lease outlives one miss
+                log.warning("heartbeat failed for job %s", job.id, exc_info=True)
+                continue
+            if not alive:
                 log.warning("lost lease on job %s; cancelling", job.id)
                 handler.cancel()
                 return

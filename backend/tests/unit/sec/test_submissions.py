@@ -100,6 +100,9 @@ async def test_company_profile_and_resolve_companies(tmp_path: Path) -> None:
     respx.get("https://data.sec.gov/submissions/CIK0000019617.json").mock(
         return_value=httpx.Response(200, json=submissions([], []))
     )
+    respx.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0000019617.json").mock(
+        return_value=httpx.Response(200, json={"facts": {}})
+    )
     c = client(tmp_path)
     assert (await company_profile(c, "0000019617")) == ("JPMorgan Chase & Co", "1231")
     (co,) = await resolve_companies(c, {"banks": ["JPM"]})

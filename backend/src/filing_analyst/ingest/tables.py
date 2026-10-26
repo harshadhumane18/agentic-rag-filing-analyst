@@ -15,7 +15,6 @@ _WS = re.compile(r"\s+")
 _NUM = re.compile(r"^\(?-?\$?\s*\(?([\d,]*\.?\d+)\s*\)?\s*%?\)?$")
 _DASHES = frozenset({"—", "-", "–", "−", "— —"})
 _SCALES = (("billion", 1_000_000_000), ("million", 1_000_000), ("thousand", 1_000))
-_SCALE_RE = re.compile(r"in\s+(billions|millions|thousands)", re.I)
 _SUFFIX = frozenset({")", "%", ")%", "%)"})
 
 
@@ -60,30 +59,30 @@ def parse_number(cell: str) -> Decimal | None:
     return -value if negative else value
 
 
-def _grid_row(tr: _Element) -> list[str]:
+def _grid_row(tr: _Element, *, repeat_spans: bool) -> list[str]:
+    """Cells expanded by colspan; header rows repeat the text across the span so it can be
+    projected onto whichever spanned column carries the data."""
     cells: list[str] = []
     for td in tr.iter("td", "th"):
         text = _clean("".join(td.itertext()))
-        span = int(td.get("colspan", "1") or "1") if (td.get("colspan") or "1").isdigit() else 1
-        cells.append(text)
-        cells.extend([""] * (span - 1))
+        raw_span = td.get("colspan") or "1"
+        span = int(raw_span) if raw_span.isdigit() and int(raw_span) > 0 else 1
+        cells += [text] * span if repeat_spans else [text] + [""] * (span - 1)
     return cells
 
 
-def _logical(cells: list[str]) -> list[str]:
-    """Merge "$"/")"/"%" fragments into their numbers and drop empty spacer cells."""
-    out: list[str] = []
-    pending_prefix = ""
-    for c in cells:
-        if not c:
-            continue
+def _merge_fragments(cells: list[str]) -> list[str]:
+    """Fold "$" into the next value and ")"/"%" into the previous one, keeping positions."""
+    out = list(cells)
+    for i, c in enumerate(out):
         if c == "$":
-            pending_prefix = "$"
-        elif c in _SUFFIX and out:
-            out[-1] += c
-        else:
-            out.append(pending_prefix + c)
-            pending_prefix = ""
+            j = next((k for k in range(i + 1, len(out)) if out[k]), None)
+            if j is not None:
+                out[j], out[i] = "$" + out[j], ""
+        elif c in _SUFFIX:
+            j = next((k for k in range(i - 1, -1, -1) if out[k]), None)
+            if j is not None:
+                out[j], out[i] = out[j] + c, ""
     return out
 
 
@@ -91,39 +90,83 @@ def _is_numeric(s: str) -> bool:
     return parse_number(s) is not None and s not in _DASHES
 
 
+_SCALE_PATTERNS = (
+    re.compile(r"(?:dollars|amounts|\$)\s+in\s+(billions|millions|thousands)", re.I),
+    re.compile(r"\bin\s+(billions|millions|thousands)\b", re.I),
+    re.compile(r"\b(billions|millions|thousands)\s+of\s+(?:u\.s\.\s+)?dollars", re.I),
+)
+
+
+def _scale(table_text: str, context: str) -> int:
+    for scope in (table_text, context[-300:]):  # the table's own words win
+        for pattern in _SCALE_PATTERNS:
+            if m := pattern.search(scope):
+                return dict(_SCALES)[m.group(1).lower().rstrip("s")]
+    return 1
+
+
 def extract_table(el: _Element, context_text: str) -> ParsedTable:
-    rows_raw = [_logical(_grid_row(tr)) for tr in el.iter("tr")]
-    rows_raw = [r for r in rows_raw if r]
-    plain = _clean(" ".join(" ".join(r) for r in rows_raw))
+    trs = [tr for tr in el.iter("tr")]
+    blank = [_merge_fragments(_grid_row(tr, repeat_spans=False)) for tr in trs]
+    spread = [_merge_fragments(_grid_row(tr, repeat_spans=True)) for tr in trs]
+    width = max((len(r) for r in blank), default=0)
+    blank = [r + [""] * (width - len(r)) for r in blank]
+    spread = [r + [""] * (width - len(r)) for r in spread]
+    plain = _clean(" ".join(" ".join(c for c in r if c) for r in blank))
     scope = f"{context_text[-300:]} {plain}"
-    scale = 1
-    if m := _SCALE_RE.search(scope):
-        scale = dict(_SCALES)[m.group(1).lower().rstrip("s")]
+    scale = _scale(plain, context_text)
     unit = "USD" if "$" in plain or re.search(r"dollars", scope, re.I) else None
     if unit and re.search(r"except\s+per[\s-]share", scope, re.I):
         unit += "; per-share amounts unscaled"
-    caption_lines = [ln for ln in context_text.split("\n\n") if ln.strip()]
+    caption_lines = [ln for ln in context_text.split("\n\n") if ln.strip() and "[[TABLE" not in ln]
     caption = caption_lines[-1].strip() if caption_lines and len(caption_lines[-1]) <= 200 else None
 
-    numeric_cells = sum(_is_numeric(c) for r in rows_raw for c in r)
-    if numeric_cells < 2:
+    def is_data(r: list[str]) -> bool:
+        return bool(r[0]) and not _is_numeric(r[0]) and any(_is_numeric(v) for v in r[1:])
+
+    numeric_cells = sum(_is_numeric(c) for r in blank for c in r)
+    if numeric_cells < 2 or width < 2:
         return ParsedTable(caption, [], [], scale, unit, plain)
 
-    header: list[list[str]] = []
-    body: list[TableRow] = []
-    for r in rows_raw:
-        has_label = not _is_numeric(r[0])
-        values = r[1:] if has_label else r
-        is_data = has_label and any(_is_numeric(v) for v in values)
-        if not body and not is_data:  # leading rows without a labelled number are the header
-            header.append(r)
-            continue
-        body.append(
-            TableRow(
-                label=r[0] if has_label else "", cells=[Cell(v, parse_number(v)) for v in values]
-            )
+    first_data = next((i for i, r in enumerate(blank) if is_data(r)), len(blank))
+    body_rows = [r for r in blank[first_data:] if any(r)]
+    # value columns = columns carrying data in any body row (spacer columns disappear,
+    # empty cells inside a used column stay in place)
+    cols = [c for c in range(1, width) if any(r[c] for r in body_rows)]
+    head_rows = spread[:first_data]
+    groups = _merge_complementary(cols, body_rows, head_rows)
+    header = [[r[g[0]] for g in groups] for r in head_rows if any(r[g[0]] for g in groups)]
+    rows = [
+        TableRow(
+            label=r[0] if not _is_numeric(r[0]) else "",
+            cells=[_cell(next((r[c] for c in g if r[c]), "")) for g in groups],
         )
-    return ParsedTable(caption, header, body, scale, unit, plain)
+        for r in body_rows
+    ]
+    return ParsedTable(caption, header, rows, scale, unit, plain)
+
+
+def _cell(raw: str) -> Cell:
+    return Cell(raw, parse_number(raw) if raw else None)
+
+
+def _merge_complementary(
+    cols: list[int], body: list[list[str]], head: list[list[str]]
+) -> list[list[int]]:
+    """One logical column is often split in two physical ones ("$391,035" in one cell on some
+    rows, "$" + "391,035" on others). Merge neighbours that never both hold a value in the same
+    row and carry the same header text."""
+    groups: list[list[int]] = []
+    for c in cols:
+        if groups:
+            prev = groups[-1]
+            disjoint = not any(r[c] and any(r[p] for p in prev) for r in body)
+            same_head = all(r[c] == r[prev[-1]] or not r[c] or not r[prev[-1]] for r in head)
+            if disjoint and same_head:
+                prev.append(c)
+                continue
+        groups.append([c])
+    return groups
 
 
 def _scale_word(scale: int) -> str:
@@ -139,7 +182,7 @@ def render_table(t: ParsedTable) -> str:
     if t.caption:
         lines.append(f"Table: {t.caption}")
     lines.append(f"(scale: {_scale_word(t.scale)}" + (f"; {t.unit})" if t.unit else ")"))
-    lines += ["| " + " | ".join(h) + " |" for h in t.header]
+    lines += ["| " + " | ".join(["", *h]) + " |" for h in t.header]
     lines += ["| " + " | ".join([r.label, *(c.raw for c in r.cells)]) + " |" for r in t.rows]
     return "\n".join(lines)
 
@@ -150,7 +193,7 @@ def table_summary(
     """Deterministic descriptor for retrieval (no LLM: quota + reproducibility)."""
     where = f"{company} {form} FY{fiscal_year}" + (f", Item {section_key}" if section_key else "")
     labels = "; ".join([r.label for r in t.rows if r.label][:15])
-    columns = " | ".join(t.header[-1]) if t.header else ""
+    columns = " | ".join(c for c in t.header[-1] if c) if t.header else ""
     parts = [f"Table in {where}"]
     if t.caption:
         parts.append(f"Caption: {t.caption}")

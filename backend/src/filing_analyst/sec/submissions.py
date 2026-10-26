@@ -73,18 +73,51 @@ async def company_profile(client: EdgarClient, cik: str) -> tuple[str, str]:
     return str(data["name"]), str(data["fiscalYearEnd"])
 
 
-async def resolve_companies(client: EdgarClient, tickers: dict[str, list[str]]) -> list[Company]:
+def fiscal_year_offset(companyfacts: dict[str, Any], fye: str) -> int:
+    """The company's own fiscal-year label minus the computed year, from its 10-K facts.
+
+    For each 10-K, the annual period ending latest is the report's own year; its filing-level
+    `fy` is the company's label for that year. The most common difference wins (0 if none).
+    """
+    from collections import Counter
+    from datetime import date as _date
+
+    from filing_analyst.fiscal import fiscal_year_for
+
+    current: dict[str, tuple[str, int]] = {}
+    for concepts in companyfacts.get("facts", {}).values():
+        for spec in concepts.values():
+            for entries in spec.get("units", {}).values():
+                for e in entries:
+                    if e.get("form") != "10-K" or e.get("fp") != "FY" or not e.get("start"):
+                        continue
+                    days = (_date.fromisoformat(e["end"]) - _date.fromisoformat(e["start"])).days
+                    if 350 <= days <= 380 and e["end"] > current.get(e["accn"], ("", 0))[0]:
+                        current[e["accn"]] = (e["end"], int(e["fy"]))
+    diffs = Counter(
+        fy - fiscal_year_for(_date.fromisoformat(end), fye) for end, fy in current.values()
+    )
+    return diffs.most_common(1)[0][0] if diffs else 0
+
+
+async def resolve_companies(
+    client: EdgarClient, tickers: dict[str, list[str]], overrides: dict[str, str] | None = None
+) -> list[Company]:
     """Resolve ticker → CIK/name/FYE from SEC (never typed by hand)."""
     index = await client.get_json(TICKERS_URL, ttl_s=DAY_S)
     by_ticker = {row["ticker"].upper(): row for row in index.values()}
     out: list[Company] = []
     for sector, symbols in tickers.items():
         for ticker in symbols:
-            row = by_ticker.get(ticker.upper())
-            if row is None:
-                raise KeyError(f"ticker {ticker} not found in SEC company_tickers.json")
-            cik = f"{int(row['cik_str']):010d}"
+            if overrides and ticker.upper() in overrides:  # e.g. a ticker moved to a new holdco
+                cik = overrides[ticker.upper()]
+            else:
+                row = by_ticker.get(ticker.upper())
+                if row is None:
+                    raise KeyError(f"ticker {ticker} not found in SEC company_tickers.json")
+                cik = f"{int(row['cik_str']):010d}"
             name, fye = await company_profile(client, cik)
+            offset = fiscal_year_offset(await client.get_json(companyfacts_url(cik)), fye)
             out.append(
                 Company(
                     ticker=ticker.upper(),
@@ -92,6 +125,7 @@ async def resolve_companies(client: EdgarClient, tickers: dict[str, list[str]]) 
                     name=name,
                     sector=sector,
                     fiscal_year_end=fye,
+                    fiscal_year_offset=offset,
                 )
             )
     return out

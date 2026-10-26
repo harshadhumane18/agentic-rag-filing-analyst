@@ -70,8 +70,11 @@ async def ingest_note(deps: NoteDeps, ctx: JobContext) -> None:
                 ),
                 {"i": note_id},
             )
-        ).one()
+        ).first()
     path = note_path(deps.data_dir, tenant_id, note_id)
+    if note is None:  # deleted before ingestion: clean up and finish (no retry storm)
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        return
     try:
         raw_text = await asyncio.to_thread(path.read_text, encoding="utf-8")
         redacted, pii = PiiRedactor().redact(raw_text)
@@ -104,6 +107,7 @@ async def ingest_note(deps: NoteDeps, ctx: JobContext) -> None:
             redacted,
             hashlib.sha256(redacted.encode()).digest(),
             PARSER_VERSION,
+            list(STRATEGIES),
         )
         await write_document(deps.sm, row, [], [], chunks, vectors * len(STRATEGIES))
         async with tenant_session(deps.sm, tenant_id=tenant_id, user_id=None) as s:
@@ -127,5 +131,7 @@ async def ingest_note(deps: NoteDeps, ctx: JobContext) -> None:
                 text("update notes set status = 'failed', error = :e where id = :i"),
                 {"e": f"{type(exc).__name__}: {exc}"[:500], "i": note_id},
             )
+        if ctx.final_attempt:  # never leave un-redacted uploads behind after giving up
+            await asyncio.to_thread(path.unlink, missing_ok=True)
         raise
     await ctx.progress({"chunks": len(pieces), "pii_redactions": pii, "injection_flags": reasons})

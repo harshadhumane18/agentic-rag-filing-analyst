@@ -46,5 +46,8 @@ def get_embedder(settings: Settings) -> Embedder:
     if settings.embedding_dim != COLUMN_DIM:
         raise ValueError(f"embedding_dim must be {COLUMN_DIM} to match chunks.embedding")
     return FastEmbedder(
-        settings.embedding_model, settings.embedding_dim, settings.data_dir / "models"
+        settings.embedding_model,
+        settings.embedding_dim,
+        settings.data_dir / "models",
+        threads=settings.embedding_threads,
     )

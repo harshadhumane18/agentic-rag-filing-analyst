@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, Field
+from pypdf.errors import PyPdfError
 from sqlalchemy import text
 
 from filing_analyst.api.errors import ApiError
@@ -64,10 +65,14 @@ async def upload_note(
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ApiError(413, "note_too_large", "Notes are limited to 2 MB.")
-    try:
-        body = extract_text(raw, file.filename or "", file.content_type or "")
+    try:  # PDF parsing is CPU-bound: keep it off the event loop
+        body = await asyncio.to_thread(
+            extract_text, raw, file.filename or "", file.content_type or ""
+        )
     except UnicodeDecodeError as exc:
         raise ApiError(422, "invalid_encoding", "Text notes must be UTF-8.") from exc
+    except PyPdfError as exc:
+        raise ApiError(422, "unreadable_pdf", "The PDF could not be read.") from exc
     except ValueError as exc:
         raise ApiError(422, "unsupported_type", "Upload .txt, .md or .pdf notes.") from exc
     if not body.strip():
@@ -161,4 +166,7 @@ async def delete_note(
         ).first()
     if hit is None:
         raise ApiError(404, "not_found", "Note not found.")
+    settings: Settings = request.app.state.settings
+    path = note_path(settings.data_dir, principal.tenant_id, note_id)
+    await asyncio.to_thread(path.unlink, missing_ok=True)  # never keep un-redacted uploads
     return Response(status_code=204)

@@ -104,8 +104,14 @@ def _is_layout_table(el: _Element) -> bool:
     return len(rows) <= LAYOUT_MAX_ROWS and len(text) <= LAYOUT_MAX_CHARS and numeric_cells < 2
 
 
+_NO_GAP_AFTER = frozenset("$(€£[\"“'")
+_NO_GAP_BEFORE = frozenset(")%,.;:]\"”'")
+
+
 def _needs_gap(before: str, piece: str) -> bool:
-    return bool(before) and bool(piece) and not before[-1].isspace() and not piece[0].isspace()
+    if not before or not piece or before[-1].isspace() or piece[0].isspace():
+        return False
+    return before[-1] not in _NO_GAP_AFTER and piece[0] not in _NO_GAP_BEFORE
 
 
 def _extract_dei(root: _Element) -> dict[str, str]:

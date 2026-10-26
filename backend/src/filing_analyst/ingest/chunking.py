@@ -54,14 +54,22 @@ def _units(
     hi = len(doc.text) if hi is None else hi
     out = []
     for b in doc.blocks:
-        if b.char_start < lo or b.char_end > hi:
+        if b.char_end <= lo or b.char_start >= hi:
             continue
         if b.kind == "table" and b.table_index is not None:
-            out.append(
-                _Unit(render_table(tables[b.table_index]), b.char_start, b.char_end, b.table_index)
-            )
-        else:
-            out.append(_Unit(doc.text[b.char_start : b.char_end], b.char_start, b.char_end, None))
+            if lo <= b.char_start < hi:  # atomic: belongs to the section it starts in
+                out.append(
+                    _Unit(
+                        render_table(tables[b.table_index]), b.char_start, b.char_end, b.table_index
+                    )
+                )
+            continue
+        # a paragraph straddling a section boundary (run-in heading) is trimmed to the section
+        s, e = max(b.char_start, lo), min(b.char_end, hi)
+        raw = doc.text[s:e]
+        lead, text = len(raw) - len(raw.lstrip()), raw.strip()
+        if text:
+            out.append(_Unit(text, s + lead, s + lead + len(text), None))
     return out
 
 

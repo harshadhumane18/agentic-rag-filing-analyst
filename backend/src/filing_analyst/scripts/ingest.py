@@ -48,9 +48,10 @@ def edgar() -> EdgarClient:
 
 async def validate_manifest(write: bool) -> int:
     tickers = yaml.safe_load((CONFIG / "corpus_tickers.yaml").read_text())
+    overrides = tickers.pop("cik_overrides", {}) or {}
     client = edgar()
     try:
-        companies = await resolve_companies(client, tickers)
+        companies = await resolve_companies(client, tickers, overrides=overrides)
     finally:
         await client.aclose()
     rows = [c.model_dump() for c in companies]
@@ -132,6 +133,8 @@ async def fetch_fixtures() -> int:
 
 
 SAMPLE = ("AAPL", "JPM", "WMT")
+COMPARISON_SECTOR = "big_tech"  # these companies get all three strategies for the M3 comparison
+ALL_STRATEGIES = ["fixed", "section", "section_tables"]
 
 
 def _worker_sm() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
@@ -147,6 +150,7 @@ def _worker_sm() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
 async def enqueue_companies(tickers: list[str] | None, fiscal_years: list[int] | None) -> int:
     from datetime import date
 
+    from filing_analyst.ingest.version import PARSER_VERSION
     from filing_analyst.jobs.queue import enqueue
 
     corpus = load_corpus(CONFIG / "corpus.yaml")
@@ -155,14 +159,18 @@ async def enqueue_companies(tickers: list[str] | None, fiscal_years: list[int] |
     engine, sm = _worker_sm()
     try:
         for c in companies:
-            payload: dict[str, Any] = {"cik": c.cik}
+            strategies = ALL_STRATEGIES if c.sector == COMPARISON_SECTOR else ["section_tables"]
+            payload: dict[str, Any] = {"cik": c.cik, "strategies": strategies}
             if fiscal_years:
                 payload["fiscal_years"] = fiscal_years
             await enqueue(
                 sm,
                 kind="ingest_company",
                 payload=payload,
-                idempotency_key=f"company:{c.cik}:{scope}:{date.today().isoformat()}",
+                idempotency_key=(
+                    f"company:{c.cik}:{scope}:{PARSER_VERSION}:"
+                    f"{'+'.join(strategies)}:{date.today().isoformat()}"
+                ),
             )
     finally:
         await engine.dispose()
@@ -198,6 +206,61 @@ async def status() -> int:
     return 0
 
 
+async def requeue_failed() -> int:
+    from filing_analyst.jobs.queue import JobQueue
+
+    engine, sm = _worker_sm()
+    try:
+        n = await JobQueue(sm).requeue_failed(["ingest_company", "ingest_filing", "load_xbrl"])
+    finally:
+        await engine.dispose()
+    print(f"requeued {n} failed jobs")
+    return 0
+
+
+async def recheck() -> int:
+    """Enqueue ingest_filing for every ingested filing under a fresh key, so the handler really
+    runs; with unchanged inputs each one must take the no-op fast path."""
+    from datetime import datetime
+
+    from filing_analyst.db.tenant import tenant_session
+    from filing_analyst.jobs.queue import enqueue
+
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    engine, sm = _worker_sm()
+    try:
+        async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+            rows = (
+                await s.execute(
+                    text(
+                        "select f.cik, f.accession, f.form, f.filing_date, f.report_date, "
+                        "f.primary_document, f.is_amendment, d.strategies from filings f "
+                        "join documents d on d.filing_accession = f.accession"
+                    )
+                )
+            ).all()
+        for r in rows:
+            await enqueue(
+                sm,
+                kind="ingest_filing",
+                idempotency_key=f"recheck:{stamp}:{r.accession}",
+                payload={
+                    "cik": r.cik,
+                    "accession": r.accession,
+                    "form": r.form,
+                    "filing_date": r.filing_date.isoformat(),
+                    "report_date": r.report_date.isoformat(),
+                    "primary_document": r.primary_document,
+                    "is_amendment": r.is_amendment,
+                    "strategies": list(r.strategies),
+                },
+            )
+    finally:
+        await engine.dispose()
+    print(f"enqueued recheck for {len(rows)} filings (key prefix recheck:{stamp})")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.ingest")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -207,6 +270,8 @@ def main() -> None:
     sub.add_parser("sample")
     sub.add_parser("all")
     sub.add_parser("status")
+    sub.add_parser("requeue-failed")
+    sub.add_parser("recheck")
     args = parser.parse_args()
     if args.cmd == "validate-manifest":
         sys.exit(asyncio.run(validate_manifest(args.write)))
@@ -216,6 +281,10 @@ def main() -> None:
         sys.exit(asyncio.run(enqueue_companies(None, None)))
     if args.cmd == "status":
         sys.exit(asyncio.run(status()))
+    if args.cmd == "requeue-failed":
+        sys.exit(asyncio.run(requeue_failed()))
+    if args.cmd == "recheck":
+        sys.exit(asyncio.run(recheck()))
     sys.exit(asyncio.run(fetch_fixtures()))
 
 

@@ -96,7 +96,9 @@ def parse_companyfacts(body: dict[str, Any], company: Company) -> ParsedFacts:
                     start = date.fromisoformat(e["start"]) if e.get("start") else None
                     end = date.fromisoformat(e["end"])
                     try:
-                        fy, fp = fiscal_period_for(start, end, company.fiscal_year_end)
+                        fy, fp = fiscal_period_for(
+                            start, end, company.fiscal_year_end, company.fiscal_year_offset
+                        )
                     except ValueError:
                         skipped += 1
                         continue

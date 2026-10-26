@@ -25,7 +25,9 @@ from filing_analyst.sec.client import EdgarClient
 from filing_analyst.sec.submissions import companyfacts_url, document_url, list_filings
 from filing_analyst.xbrl.facts import parse_companyfacts, upsert_facts
 
-__all__ = ["PARSER_VERSION", "Deps", "ingest_company", "ingest_filing", "load_xbrl"]
+__all__ = ["PARSER_VERSION", "Deps", "embed_unique", "ingest_company", "ingest_filing", "load_xbrl"]
+
+ALL_STRATEGIES = ("fixed", "section", "section_tables")
 
 UPSERT_COMPANY = text(
     "insert into companies (cik, ticker, name, sector, fiscal_year_end) "
@@ -50,11 +52,16 @@ class Deps:
     embedder: Embedder
     corpus: Corpus
     concepts: ConceptMap
-    strategies: tuple[str, ...] = ("fixed", "section", "section_tables")
+    strategies: tuple[str, ...] = ALL_STRATEGIES  # default when a job doesn't specify
 
 
 def _company(deps: Deps, cik: str) -> Company:
     return next(c for c in deps.corpus.companies if c.cik == cik)
+
+
+def _strategies(deps: Deps, payload: dict[str, Any]) -> list[str]:
+    chosen = payload.get("strategies") or list(deps.strategies)
+    return [s for s in ALL_STRATEGIES if s in chosen]
 
 
 async def _upsert_company(s: AsyncSession, c: Company) -> None:
@@ -81,18 +88,24 @@ async def embed_unique(embedder: Embedder, texts: list[str]) -> list[list[float]
 async def ingest_company(deps: Deps, ctx: JobContext) -> None:
     company = _company(deps, ctx.payload["cik"])
     years = set(ctx.payload.get("fiscal_years") or deps.corpus.fiscal_years)
+    strategies = _strategies(deps, ctx.payload)
+    tag = "+".join(strategies)
     async with tenant_session(deps.sm, tenant_id=None, user_id=None) as s:
         await _upsert_company(s, company)
     refs = await list_filings(deps.edgar, company.cik, deps.corpus.forms)
-    queued = 0
+    queued, annual_years = 0, set()
     for r in refs:
-        fy, _ = filing_fiscal(None, None, r.report_date, r.form, company.fiscal_year_end)
+        fy, _ = filing_fiscal(
+            None, None, r.report_date, r.form, company.fiscal_year_end, company.fiscal_year_offset
+        )
         if fy not in years:
             continue
+        if r.form.startswith("10-K"):
+            annual_years.add(fy)
         await enqueue(
             deps.sm,
             kind="ingest_filing",
-            idempotency_key=f"filing:{r.accession}:{PARSER_VERSION}",
+            idempotency_key=f"filing:{r.accession}:{PARSER_VERSION}:{tag}",
             payload={
                 "cik": company.cik,
                 "accession": r.accession,
@@ -101,6 +114,7 @@ async def ingest_company(deps: Deps, ctx: JobContext) -> None:
                 "report_date": r.report_date.isoformat(),
                 "primary_document": r.primary_document,
                 "is_amendment": r.is_amendment,
+                "strategies": strategies,
             },
         )
         queued += 1
@@ -111,11 +125,17 @@ async def ingest_company(deps: Deps, ctx: JobContext) -> None:
         idempotency_key=f"xbrl:{company.cik}:{date.today().isoformat()}",
     )
     await ctx.progress({"filings_enqueued": queued})
+    if missing := sorted(years - annual_years):
+        # Fail loudly (after enqueuing what exists): a silent gap corrupts the corpus.
+        raise ValueError(
+            f"{company.ticker} ({company.cik}): missing 10-K for fiscal years {missing}"
+        )
 
 
 async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
     p: dict[str, Any] = ctx.payload
     company = _company(deps, p["cik"])
+    strategies = _strategies(deps, p)
     url = document_url(company.cik, p["accession"], p["primary_document"])
     raw = await deps.edgar.get_bytes(url)
     content_hash = hashlib.sha256(raw).digest()
@@ -133,11 +153,12 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
             None,
             None,
             "",
-            b"",
+            content_hash,
             PARSER_VERSION,
+            strategies,
         )
         prev = await existing_document(s, probe)
-    if prev and prev[1] == content_hash and prev[2] == PARSER_VERSION:
+    if prev and prev.same_as(probe):
         await ctx.progress({"stage": "unchanged"})
         return  # idempotent fast path: no parsing, no embedding
 
@@ -150,6 +171,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
         date.fromisoformat(p["report_date"]),
         p["form"],
         company.fiscal_year_end,
+        company.fiscal_year_offset,
     )
     sections = detect_sections(doc, p["form"])
     tables, stored = [], []
@@ -164,9 +186,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
         if t.rows:
             stored.append(StoredTable(b.table_index, t, key, b.char_start, b.char_end))
     meta = DocMeta(company.ticker, p["form"], fy, fp, f"{company.ticker} {p['form']} FY{fy} {fp}")
-    chunks = [
-        c for c in chunk_document(doc, sections, tables, meta) if c.strategy in deps.strategies
-    ]
+    chunks = [c for c in chunk_document(doc, sections, tables, meta) if c.strategy in strategies]
 
     await ctx.progress({"stage": "embedding", "chunks": len(chunks)})
     vectors = await embed_unique(deps.embedder, [c.embed_text for c in chunks])
@@ -205,6 +225,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
         doc.text,
         content_hash,
         PARSER_VERSION,
+        strategies,
     )
     await write_document(deps.sm, row, sections, stored, chunks, vectors)
     await ctx.progress({"stage": "done", "chunks": len(chunks), "sections": len(sections)})

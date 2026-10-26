@@ -112,5 +112,8 @@ class JobQueue:
     async def release(self, job_id: UUID, worker: str) -> bool:
         return bool((await self._call("select jobs.release(:i, :w) as ok", i=job_id, w=worker)).ok)
 
+    async def requeue_failed(self, kinds: list[str]) -> int:
+        return int((await self._call("select jobs.requeue_failed(:k) as n", k=kinds)).n)
+
     async def reap(self) -> int:
         return int((await self._call("select jobs.reap() as n")).n)
