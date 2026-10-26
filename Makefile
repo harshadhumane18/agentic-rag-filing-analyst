@@ -29,3 +29,12 @@ ci: lint test ## Everything CI runs locally
 
 record-llm-fixtures: ## Call real providers (keys from .env) and record contract fixtures
 	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && uv run pytest -m live tests/contract --record -v
+
+validate-manifest: ## Check config/corpus.yaml against SEC
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_DATA_DIR=../data uv run python -m filing_analyst.scripts.ingest validate-manifest
+
+validate-manifest-write: ## Resolve tickers via SEC and (re)write config/corpus.yaml
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_DATA_DIR=../data uv run python -m filing_analyst.scripts.ingest validate-manifest --write
+
+fetch-sec-fixtures: ## Record trimmed SEC test fixtures (needs SEC_USER_AGENT)
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_DATA_DIR=../data uv run python -m filing_analyst.scripts.ingest fetch-fixtures

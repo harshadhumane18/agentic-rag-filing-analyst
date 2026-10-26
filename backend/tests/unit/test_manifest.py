@@ -58,3 +58,17 @@ def test_rate_limit_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FA_SEC_RATE_LIMIT_PER_S", "11")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_shipped_corpus_has_32_companies_8_per_sector() -> None:
+    from collections import Counter
+
+    corpus = load_corpus(BACKEND / "config" / "corpus.yaml")
+    assert len(corpus.companies) == 32
+    assert Counter(c.sector for c in corpus.companies) == {
+        "big_tech": 8,
+        "banks": 8,
+        "retail": 8,
+        "energy": 8,
+    }
+    assert corpus.by_ticker("WMT").fiscal_year_end == "0131"
