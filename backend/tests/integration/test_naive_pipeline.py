@@ -3,8 +3,6 @@ import re
 from typing import Any
 from uuid import UUID, uuid4
 
-import pytest
-import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,12 +11,11 @@ from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import AbstainExpected, NumericExpected, Question, SectionLocator
 from filing_analyst.evals.locate import gold_chunk_ids
 from filing_analyst.evals.naive import NaivePipeline, NaiveRetriever
-from filing_analyst.ingest.pipeline import Deps, ingest_filing
 from filing_analyst.llm.types import ChatResponse, DataClass
 from tests.corpus_helpers import add_chunk, add_document
 from tests.embedders import HashEmbedder
 from tests.factories import TenantWorld
-from tests.integration.test_ingest_pipeline import AAPL_10K, ctx, filing_payload, mock_document
+from tests.integration.test_ingest_pipeline import AAPL_10K
 
 SM = async_sessionmaker[AsyncSession]
 
@@ -38,13 +35,6 @@ class FakeLlm:
             model="m",
             latency_ms=1,
         )
-
-
-@pytest.fixture
-async def mini_corpus(deps: Deps) -> None:
-    with respx.mock:
-        mock_document(AAPL_10K)
-        await ingest_filing(deps, ctx("ingest_filing", filing_payload(AAPL_10K)))
 
 
 Q = Question.model_validate(

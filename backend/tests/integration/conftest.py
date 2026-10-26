@@ -125,3 +125,16 @@ async def deps(worker_sessionmaker, tmp_path):  # type: ignore[no-untyped-def]
         concepts=_load_concepts(_CONFIG / "concepts.yaml"),
     )
     await edgar.aclose()
+
+
+@pytest.fixture
+async def mini_corpus(deps):  # type: ignore[no-untyped-def]
+    """Apple FY2024 10-K fixture ingested with all three strategies (HashEmbedder)."""
+    import respx
+
+    from filing_analyst.ingest.pipeline import ingest_filing
+    from tests.integration.test_ingest_pipeline import AAPL_10K, ctx, filing_payload, mock_document
+
+    with respx.mock:
+        mock_document(AAPL_10K)
+        await ingest_filing(deps, ctx("ingest_filing", filing_payload(AAPL_10K)))
