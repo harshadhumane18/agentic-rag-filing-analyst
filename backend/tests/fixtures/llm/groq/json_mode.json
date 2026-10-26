@@ -1,0 +1,42 @@
+{
+  "id": "chatcmpl-d78c81cb-2204-4026-adec-28067c4310f6",
+  "object": "chat.completion",
+  "created": 1792995685,
+  "model": "openai/gpt-oss-20b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"answer\":4}",
+        "reasoning": "We need to output a JSON object with key \"answer\" set to 4. Must be compact JSON. So: {\"answer\":4}. Ensure valid JSON."
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "queue_time": 0.396328056,
+    "prompt_tokens": 126,
+    "prompt_time": 0.006097518,
+    "completion_tokens": 51,
+    "completion_time": 0.052199076,
+    "total_tokens": 177,
+    "total_time": 0.058296594,
+    "completion_tokens_details": {
+      "reasoning_tokens": 34
+    }
+  },
+  "usage_breakdown": null,
+  "system_fingerprint": "fp_f102a3179c",
+  "x_groq": {
+    "id": "req_01m5vdxwe8e5e89gfc909xgnx5",
+    "seed": 1149795012
+  },
+  "service_tier": "on_demand",
+  "_recorded": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "date": "2026-10-26"
+  }
+}

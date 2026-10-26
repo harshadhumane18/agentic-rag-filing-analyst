@@ -1,0 +1,51 @@
+{
+  "id": "chatcmpl-e9be9cf6-32b6-459e-bb6e-fe088ef89323",
+  "object": "chat.completion",
+  "created": 1792995685,
+  "model": "openai/gpt-oss-20b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning": "We need to call the get_weather function with city \"Pune\".",
+        "tool_calls": [
+          {
+            "id": "fc_05be7ebb-3ef7-416a-86f8-2de7a092ab48",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Pune\"}"
+            }
+          }
+        ]
+      },
+      "logprobs": null,
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "queue_time": 0.412968255,
+    "prompt_tokens": 144,
+    "prompt_time": 0.042686679,
+    "completion_tokens": 39,
+    "completion_time": 0.042773378,
+    "total_tokens": 183,
+    "total_time": 0.085460057,
+    "completion_tokens_details": {
+      "reasoning_tokens": 15
+    }
+  },
+  "usage_breakdown": null,
+  "system_fingerprint": "fp_816fc87d18",
+  "x_groq": {
+    "id": "req_01m5vdxwzqeeavna35wp9xrxrq",
+    "seed": 1158148840
+  },
+  "service_tier": "on_demand",
+  "_recorded": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "date": "2026-10-26"
+  }
+}

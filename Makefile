@@ -1,0 +1,31 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+BACKEND := backend
+ENV_FILE := .env
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
+
+up: ## Build and start db + migrations + api, then seed the demo world
+	docker compose up -d --build --wait db api
+	docker compose run --rm migrate python -m filing_analyst.scripts.seed
+
+down: ## Stop the stack (keeps data volumes)
+	docker compose down
+
+logs: ## Follow api logs
+	docker compose logs -f api
+
+seed: ## Re-run the idempotent demo seed
+	docker compose run --rm migrate python -m filing_analyst.scripts.seed
+
+test: ## Run the backend test suite (Docker needed for Postgres testcontainers)
+	cd $(BACKEND) && uv run pytest
+
+lint: ## Format check, lint, type-check
+	cd $(BACKEND) && uv run ruff format --check . && uv run ruff check . && uv run mypy
+
+ci: lint test ## Everything CI runs locally
+
+record-llm-fixtures: ## Call real providers (keys from .env) and record contract fixtures
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && uv run pytest -m live tests/contract --record -v
