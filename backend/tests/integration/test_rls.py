@@ -130,3 +130,25 @@ async def test_resolve_api_key_ignores_revoked(
         got = (await s.execute(text("select * from auth.resolve_api_key(:h)"), {"h": live})).all()
         none = (await s.execute(text("select * from auth.resolve_api_key(:h)"), {"h": dead})).all()
     assert [r.tenant_id for r in got] == [a.tenant_id] and none == []
+
+
+RLS_EXEMPT = {"alembic_version", "llm_cache"}  # llm_cache holds PUBLIC data only (ADR-0003)
+
+
+async def test_every_table_has_forced_rls_except_allowlist(owner_engine) -> None:  # type: ignore[no-untyped-def]
+    async with owner_engine.connect() as c:
+        rows = (
+            await c.execute(
+                text(
+                    "select c.relname, c.relrowsecurity, c.relforcerowsecurity from pg_class c "
+                    "join pg_namespace n on n.oid = c.relnamespace "
+                    "where n.nspname = 'public' and c.relkind = 'r'"
+                )
+            )
+        ).all()
+    missing = [
+        r.relname
+        for r in rows
+        if r.relname not in RLS_EXEMPT and not (r.relrowsecurity and r.relforcerowsecurity)
+    ]
+    assert missing == []
