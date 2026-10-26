@@ -127,6 +127,9 @@ class NaivePipeline:
             "prompt": PROMPT_VERSION,
         }
 
+    async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]:
+        return await self._retriever.search(q.question, principal)
+
     async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput:
         started = time.perf_counter()
         chunks = await self._retriever.search(q.question, principal)

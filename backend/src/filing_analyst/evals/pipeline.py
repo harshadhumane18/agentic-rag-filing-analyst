@@ -30,6 +30,10 @@ class PipelineOutput:
 class AnswerPipeline(Protocol):
     name: str
 
+    chat_kwargs: dict[str, Any]
+
     def config(self) -> dict[str, Any]: ...
+
+    async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]: ...
 
     async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput: ...

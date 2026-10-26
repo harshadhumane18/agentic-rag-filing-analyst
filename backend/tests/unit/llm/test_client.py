@@ -338,3 +338,35 @@ async def test_unsupported_falls_back(make_client: Any, status: int) -> None:  #
     respx.post(GEMINI).mock(return_value=ok())
     assert (await chat(client)).provider == "gemini"
     assert groq.call_count == 1
+
+
+@respx.mock
+async def test_pinned_route_never_falls_back(make_client: Any) -> None:
+    from filing_analyst.llm.config import RouteConfig
+    from filing_analyst.llm.errors import PinnedRouteUnavailableError
+
+    client, *_ = make_client()
+    respx.post(GROQ).mock(return_value=httpx.Response(503))
+    gem = respx.post(GEMINI).mock(return_value=ok())
+    with pytest.raises(PinnedRouteUnavailableError):
+        await client.chat(
+            REQ,
+            role="reasoning",
+            data_class=DataClass.PUBLIC,
+            pin=RouteConfig(provider="groq", model="big"),
+        )
+    assert gem.call_count == 0
+
+
+@respx.mock
+async def test_pinned_route_must_allow_private(make_client: Any) -> None:
+    from filing_analyst.llm.config import RouteConfig
+
+    client, *_ = make_client()
+    with pytest.raises(NoAllowedProviderError):
+        await client.chat(
+            REQ,
+            role="reasoning",
+            data_class=DataClass.PRIVATE,
+            pin=RouteConfig(provider="gemini", model="flash"),
+        )

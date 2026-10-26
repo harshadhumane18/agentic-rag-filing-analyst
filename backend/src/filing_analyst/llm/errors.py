@@ -57,3 +57,8 @@ class AllProvidersFailedError(Exception):
         summary = ", ".join(f"{p}/{m}:{k}" for p, m, k in attempts)
         super().__init__(f"all providers failed: {summary}")
         self.attempts = attempts
+
+
+class PinnedRouteUnavailableError(AllProvidersFailedError):
+    """The run's pinned (provider, model) could not serve the call. Never falls back, so a run
+    never mixes models; the eval runner stops and resumes later with the same pin."""

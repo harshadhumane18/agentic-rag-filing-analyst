@@ -18,7 +18,14 @@ from filing_analyst.config import Settings
 from filing_analyst.llm.accounting import CallRecord, CallRecorder, cost_usd
 from filing_analyst.llm.cache import LlmCache, cache_key
 from filing_analyst.llm.config import LlmConfig, RouteConfig, available_providers, load_llm_config
-from filing_analyst.llm.errors import RETRYABLE, AllProvidersFailedError, ErrorKind, ProviderError
+from filing_analyst.llm.errors import (
+    RETRYABLE,
+    AllProvidersFailedError,
+    ErrorKind,
+    NoAllowedProviderError,
+    PinnedRouteUnavailableError,
+    ProviderError,
+)
 from filing_analyst.llm.provider import OpenAICompatProvider
 from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay
 from filing_analyst.llm.routing import resolve_routes
@@ -68,8 +75,18 @@ class LlmClient:
         data_class: DataClass,
         tenant_id: UUID | None = None,
         request_id: str | None = None,
+        pin: RouteConfig | None = None,
     ) -> ChatResponse:
-        routes = resolve_routes(self._cfg, role, data_class, set(self._providers))
+        if pin is not None:
+            allowed = resolve_routes(self._cfg, role, data_class, set(self._providers))
+            if (
+                pin.provider not in {r.provider for r in allowed}
+                or pin.provider not in self._providers
+            ):
+                raise NoAllowedProviderError(role, data_class)
+            routes = [pin]
+        else:
+            routes = resolve_routes(self._cfg, role, data_class, set(self._providers))
         use_cache = (
             data_class is DataClass.PUBLIC and self._cache_enabled and self._cache is not None
         )
@@ -177,6 +194,8 @@ class LlmClient:
                     break
                 await self._sleep(wait)
 
+        if pin is not None:
+            raise PinnedRouteUnavailableError(attempts)
         raise AllProvidersFailedError(attempts)
 
     def _span(self, route: RouteConfig, role: str, data_class: DataClass) -> "_SpanCtx":

@@ -49,6 +49,15 @@ CREATE TABLE human_labels (
 GRANT SELECT, INSERT, UPDATE, DELETE ON eval_runs, eval_results, human_labels TO fa_worker;
 GRANT SELECT ON eval_runs, eval_results, human_labels TO fa_app;
 GRANT INSERT ON human_labels TO fa_app;
+
+-- the eval runner (fa_worker) asks team-note questions as that team: slug -> tenant id only
+GRANT USAGE ON SCHEMA auth TO fa_worker;
+CREATE FUNCTION auth.tenant_by_slug(p_slug citext)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT id FROM public.tenants WHERE slug = p_slug
+$$;
+REVOKE EXECUTE ON FUNCTION auth.tenant_by_slug(citext) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth.tenant_by_slug(citext) TO fa_worker;
 """
 
 
@@ -57,4 +66,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP FUNCTION auth.tenant_by_slug(citext)")
+    op.execute("REVOKE USAGE ON SCHEMA auth FROM fa_worker")
     op.execute("DROP TABLE human_labels, eval_results, eval_runs")
