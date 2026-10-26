@@ -56,3 +56,7 @@ def test_cli_parser() -> None:
 
     a = build_parser().parse_args(["run", "--tier", "smoke", "--run-id", "x", "--max", "5"])
     assert (a.cmd, a.tier, a.pipeline, a.run_id, a.max) == ("run", "smoke", "naive", "x", 5)
+    h = build_parser().parse_args(
+        ["run", "--tier", "retrieval", "--pipeline", "hybrid", "--retrieval-config", "r.yaml"]
+    )
+    assert (h.pipeline, str(h.retrieval_config)) == ("hybrid", "r.yaml")

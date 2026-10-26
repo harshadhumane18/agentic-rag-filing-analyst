@@ -129,32 +129,48 @@ class NaivePipeline:
 
     async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput:
         started = time.perf_counter()
-        chunks = await self._retriever.search(q.question, principal)
-        req = ChatRequest(
-            messages=[
-                Message(role="system", content=ANSWER_SYSTEM),
-                Message(
-                    role="user",
-                    content=f"Context:\n{render_context(chunks)}\n\nQuestion: {q.question}",
-                ),
-            ],
-            response_format="json_object",
-            max_tokens=800,
-            reasoning_effort="low",
+        chunks = await self.retrieve(q, principal)
+        return await answer_from_chunks(
+            self._llm, q, chunks, principal, self._dc(q), self.chat_kwargs, started
         )
-        resp = await self._llm.chat(
-            req,
-            role="reasoning",
-            data_class=self._dc(q),
-            tenant_id=principal.tenant_id if principal else None,
-            **self.chat_kwargs,
-        )
-        tokens = (resp.usage.input_tokens + resp.usage.output_tokens) if resp.usage else 0
-        return PipelineOutput(
-            answer=parse_answer(resp.content, chunks),
-            retrieved=chunks,
-            llm_calls=1,
-            tokens=tokens,
-            cost_usd=None,
-            latency_ms=int((time.perf_counter() - started) * 1000),
-        )
+
+
+async def answer_from_chunks(
+    llm: ChatClient,
+    q: Question,
+    chunks: list[RetrievedChunk],
+    principal: Principal | None,
+    data_class: DataClass,
+    chat_kwargs: dict[str, Any],
+    started: float,
+) -> PipelineOutput:
+    """One answer call over retrieved chunks (shared by naive and hybrid, so a benchmark
+    isolates retrieval)."""
+    req = ChatRequest(
+        messages=[
+            Message(role="system", content=ANSWER_SYSTEM),
+            Message(
+                role="user",
+                content=f"Context:\n{render_context(chunks)}\n\nQuestion: {q.question}",
+            ),
+        ],
+        response_format="json_object",
+        max_tokens=800,
+        reasoning_effort="low",
+    )
+    resp = await llm.chat(
+        req,
+        role="reasoning",
+        data_class=data_class,
+        tenant_id=principal.tenant_id if principal else None,
+        **chat_kwargs,
+    )
+    tokens = (resp.usage.input_tokens + resp.usage.output_tokens) if resp.usage else 0
+    return PipelineOutput(
+        answer=parse_answer(resp.content, chunks),
+        retrieved=chunks,
+        llm_calls=1,
+        tokens=tokens,
+        cost_usd=None,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+    )

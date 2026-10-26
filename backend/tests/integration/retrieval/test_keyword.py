@@ -107,3 +107,9 @@ async def test_keyword_search_respects_tenant_scope(
 async def test_empty_or_stopword_query(mini_corpus: None, app_sessionmaker: SM) -> None:
     assert await search(app_sessionmaker, RetrievalQuery(text="   ")) == []
     assert await search(app_sessionmaker, RetrievalQuery(text="the and of")) == []
+
+
+async def test_question_wording_need_not_all_match(mini_corpus: None, app_sessionmaker: SM) -> None:
+    # "describe" appears in no chunk; an AND query would return nothing
+    q = RetrievalQuery(text="What risks does Apple describe about net sales?")
+    assert await search(app_sessionmaker, q, strategy="section_tables")

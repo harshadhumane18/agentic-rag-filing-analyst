@@ -54,6 +54,7 @@ class RetrievalConfig(BaseModel):
     candidates: int = 30
     rerank: bool = True
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    rerank_max_chars: int = 1000  # cross-encoder cost grows with passage length
     rewrite: Literal["off", "rules", "llm"] = "rules"
     auto_filters: bool = True
 

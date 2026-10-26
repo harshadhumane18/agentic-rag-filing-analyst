@@ -6,7 +6,8 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   generate-narrative                      draft, filter and freeze narrative questions (Groq)
   generate-smoke                          write the smoke set's numeric (AAPL FY2024) and
                                           narrative (fixture filings, Groq) questions
-  run --tier T [--pipeline naive] [--run-id ID] [--max N]   run or resume an eval
+  run --tier T [--pipeline naive|hybrid] [--retrieval-config PATH] [--run-id ID] [--max N]
+                                          run or resume an eval
   report --run-id ID                      print the markdown report for a run
 """
 
@@ -26,13 +27,19 @@ from filing_analyst.db.engine import make_engine, make_sessionmaker
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.gen_templates import generate_team_note_questions, generate_unanswerable
 from filing_analyst.evals.golden import GOLDEN_ROOT, Question, golden_hash, load_golden, write_jsonl
+from filing_analyst.evals.hybrid import HybridPipeline
 from filing_analyst.evals.naive import NaivePipeline, NaiveRetriever
+from filing_analyst.evals.pipeline import AnswerPipeline
 from filing_analyst.evals.report import render_report
 from filing_analyst.evals.runner import RunDeps, resolve_pins, run_eval
 from filing_analyst.ingest.embed import get_embedder
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.llm.config import available_providers, load_llm_config
 from filing_analyst.llm.types import DataClass
+from filing_analyst.retrieval.rerank import CrossEncoderReranker, IdentityReranker, Reranker
+from filing_analyst.retrieval.retriever import Retriever
+from filing_analyst.retrieval.rewrite import load_synonyms
+from filing_analyst.retrieval.types import RetrievalConfig, load_retrieval_config
 
 CONFIG = Path("config")
 VERSION = "v1"
@@ -169,7 +176,13 @@ def select_questions(tier: str) -> list[Question]:
     return questions
 
 
-async def run(tier: str, pipeline_name: str, run_id: str | None, max_q: int | None) -> int:
+async def run(
+    tier: str,
+    pipeline_name: str,
+    run_id: str | None,
+    max_q: int | None,
+    retrieval_config: Path | None = None,
+) -> int:
     s = get_settings()
     app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
     if s.db_worker_url is None or not app_url:
@@ -185,9 +198,30 @@ async def run(tier: str, pipeline_name: str, run_id: str | None, max_q: int | No
     try:
         cfg = load_llm_config(s.llm_config_path)
         pins = resolve_pins(cfg, available_providers(cfg, os.environ))
-        if pipeline_name != "naive":
+        pipeline: AnswerPipeline
+        if pipeline_name == "naive":
+            pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
+        elif pipeline_name == "hybrid":
+            rcfg = (
+                load_retrieval_config(retrieval_config) if retrieval_config else RetrievalConfig()
+            )
+            reranker: Reranker = (
+                CrossEncoderReranker(rcfg.rerank_model, s.data_dir / "models", s.embedding_threads)
+                if rcfg.rerank
+                else IdentityReranker()
+            )
+            retriever = Retriever(
+                sm_app,
+                get_embedder(s),
+                reranker,
+                load_corpus(CONFIG / "corpus.yaml").companies,
+                load_synonyms(CONFIG / "synonyms.yaml"),
+                rcfg,
+                llm,
+            )
+            pipeline = HybridPipeline(retriever, llm, data_class_for)
+        else:
             sys.exit(f"unknown pipeline {pipeline_name}")
-        pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
         deps = RunDeps(
             sm_worker=sm_worker,
             sm_app=sm_app,
@@ -267,7 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-smoke")
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
-    r.add_argument("--pipeline", default="naive")
+    r.add_argument("--pipeline", choices=["naive", "hybrid"], default="naive")
+    r.add_argument("--retrieval-config", type=Path, help="retrieval YAML (hybrid only)")
     r.add_argument("--run-id")
     r.add_argument("--max", type=int)
     rep = sub.add_parser("report")
@@ -286,7 +321,9 @@ def main() -> None:
     if args.cmd == "generate-smoke":
         sys.exit(asyncio.run(generate_smoke_cmd()))
     if args.cmd == "run":
-        sys.exit(asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max)))
+        sys.exit(
+            asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max, args.retrieval_config))
+        )
     sys.exit(asyncio.run(report(args.run_id)))
 
 
