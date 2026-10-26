@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"\",\"abstain\":true,\"abstain_reason\":\"The provided context does not contain information about how close Walmart's eCommerce business is to profitability.\",\"claims\":[]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2203,
+  "output_tokens": 189
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 2116,
+ "cached": false
+}

@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # ONNX threads per embedding model (None = all cores). With 2 concurrent jobs on a 16-core
     # machine, 8 each avoids the jobs fighting over cores.
     embedding_threads: int | None = None
+    # cuda needs the GPU image (docker-compose.gpu.yml: onnxruntime-gpu + an NVIDIA device)
+    embedding_device: Literal["cpu", "cuda"] = "cpu"
     # Which chunking strategies to embed for new filings (M3 compares them; see M1 report).
     chunk_strategies: list[ChunkStrategy] = Field(default_factory=_all_strategies, min_length=1)
 

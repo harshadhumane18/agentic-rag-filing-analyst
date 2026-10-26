@@ -28,3 +28,11 @@ def test_bge_small_dimension_and_semantics(tmp_path: Path) -> None:
 def test_dimension_mismatch_detected() -> None:
     with pytest.raises(ValueError, match="dimension"):
         FastEmbedder("BAAI/bge-small-en-v1.5", 768, Path.home() / ".cache" / "fastembed")
+
+
+def test_cuda_requested_without_gpu_runtime_fails_loudly() -> None:
+    # The dev/CI venv has CPU-only onnxruntime: asking for CUDA must not silently use the CPU.
+    with pytest.raises(ValueError, match="CUDA"):
+        FastEmbedder(
+            "BAAI/bge-small-en-v1.5", 384, Path.home() / ".cache" / "fastembed", device="cuda"
+        )

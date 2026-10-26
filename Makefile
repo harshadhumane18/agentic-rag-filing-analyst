@@ -6,6 +6,9 @@ ENV_FILE := .env
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
+up-gpu: ## Like `up`, but the ingestion worker embeds on the NVIDIA GPU
+	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker
+
 up: ## Build and start db, migrations, api and worker; seed demo world; ingest a 3-company sample
 	docker compose up -d --build --wait db api worker
 	docker compose run --rm migrate python -m filing_analyst.scripts.seed

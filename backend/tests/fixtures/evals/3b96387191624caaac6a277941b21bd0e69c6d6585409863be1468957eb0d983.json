@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"The services gross margin for FY2024 was $71,050 million.\",\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"$71,050 million\",\"kind\":\"numeric\",\"citations\":[3]}]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 1814,
+  "output_tokens": 357
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 2209,
+ "cached": false
+}

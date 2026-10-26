@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"\",\"abstain\":true,\"abstain_reason\":\"The provided context does not contain any information about Apple's FY2024 revenue from crypto mining.\",\"claims\":[]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2356,
+  "output_tokens": 124
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 25308,
+ "cached": false
+}
