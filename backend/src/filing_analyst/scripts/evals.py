@@ -3,6 +3,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
 
   generate-templates                      write unanswerable + team-note golden questions
   generate-numeric                        write XBRL-templated lookup/calculation/comparison
+  generate-narrative                      draft, filter and freeze narrative questions (Groq)
   run --tier T [--pipeline naive] [--run-id ID] [--max N]   run or resume an eval
   report --run-id ID                      print the markdown report for a run
 """
@@ -67,6 +68,32 @@ async def generate_numeric_cmd() -> int:
         k: sum(q.type == k for q in questions) for k in ("lookup", "calculation", "comparison")
     }
     print(f"wrote numeric questions to {out}: {counts}")
+    return 0
+
+
+async def generate_narrative_cmd() -> int:
+    from filing_analyst.evals.gen_narrative import build_narrative, sample_sections
+
+    s = get_settings()
+    app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
+    if s.db_worker_url is None or not app_url:
+        sys.exit("FA_DB_WORKER_URL and FA_DB_APP_URL_EVAL are required")
+    worker_engine, app_engine = (
+        make_engine(s.db_worker_url.get_secret_value()),
+        make_engine(app_url),
+    )
+    llm = build_llm_client(s, make_sessionmaker(app_engine))
+    try:
+        samples = await sample_sections(
+            make_sessionmaker(worker_engine), load_corpus(CONFIG / "corpus.yaml")
+        )
+        questions = await build_narrative(llm, samples)
+    finally:
+        await llm.aclose()
+        await worker_engine.dispose()
+        await app_engine.dispose()
+    write_jsonl(GOLDEN_ROOT / VERSION / "narrative.jsonl", questions)
+    print(f"wrote {len(questions)} narrative questions (from {len(samples)} sampled sections)")
     return 0
 
 
@@ -176,6 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("generate-templates")
     sub.add_parser("generate-numeric")
+    sub.add_parser("generate-narrative")
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
     r.add_argument("--pipeline", default="naive")
@@ -192,6 +220,8 @@ def main() -> None:
         sys.exit(generate_templates())
     if args.cmd == "generate-numeric":
         sys.exit(asyncio.run(generate_numeric_cmd()))
+    if args.cmd == "generate-narrative":
+        sys.exit(asyncio.run(generate_narrative_cmd()))
     if args.cmd == "run":
         sys.exit(asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max)))
     sys.exit(asyncio.run(report(args.run_id)))
