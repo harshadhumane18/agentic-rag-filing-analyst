@@ -128,7 +128,16 @@ async def test_resolve_api_key_ignores_revoked(
     assert [r.tenant_id for r in got] == [a.tenant_id] and none == []
 
 
-RLS_EXEMPT = {"alembic_version", "llm_cache"}  # llm_cache holds PUBLIC data only (ADR-0003)
+RLS_EXEMPT = {
+    "alembic_version",
+    "llm_cache",  # PUBLIC data only (ADR-0003)
+    # public SEC data: no tenant column; fa_app read-only, only fa_worker writes
+    "companies",
+    "filings",
+    "sections",
+    "filing_tables",
+    "xbrl_facts",
+}
 
 
 async def test_every_table_has_forced_rls_except_allowlist(owner_engine) -> None:  # type: ignore[no-untyped-def]

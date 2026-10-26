@@ -17,6 +17,7 @@ pytest_plugins = ["tests.factories"]
 
 PG_IMAGE = "pgvector/pgvector:0.8.6-pg16"
 APP_PASSWORD = "app-test-pw"
+WORKER_PASSWORD = "worker-test-pw"
 BACKEND = Path(__file__).resolve().parents[1]
 
 
@@ -24,6 +25,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 class DbUrls:
     owner: str
     app: str
+    worker: str
 
 
 @pytest.fixture(scope="session")
@@ -41,6 +43,7 @@ def db_urls(pg_container: PostgresContainer) -> DbUrls:
     return DbUrls(
         owner=f"postgresql+psycopg://fa_owner:owner-test-pw@{base}",
         app=f"postgresql+psycopg://fa_app:{APP_PASSWORD}@{base}",
+        worker=f"postgresql+psycopg://fa_worker:{WORKER_PASSWORD}@{base}",
     )
 
 
@@ -48,6 +51,7 @@ def db_urls(pg_container: PostgresContainer) -> DbUrls:
 def migrated_db(db_urls: DbUrls) -> DbUrls:
     os.environ["FA_DB_OWNER_URL"] = db_urls.owner
     os.environ["FA_APP_DB_PASSWORD"] = APP_PASSWORD
+    os.environ["FA_WORKER_DB_PASSWORD"] = WORKER_PASSWORD
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "migrations"))
     command.upgrade(cfg, "head")
@@ -66,6 +70,18 @@ async def app_engine(migrated_db: DbUrls) -> AsyncIterator[AsyncEngine]:
     engine = make_engine(migrated_db.app)
     yield engine
     await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+async def worker_engine(migrated_db: DbUrls) -> AsyncIterator[AsyncEngine]:
+    engine = make_engine(migrated_db.worker)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def worker_sessionmaker(worker_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return make_sessionmaker(worker_engine)
 
 
 @pytest.fixture(scope="session")
