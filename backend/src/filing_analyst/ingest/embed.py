@@ -19,9 +19,18 @@ class Embedder(Protocol):
 
 
 class FastEmbedder:
-    def __init__(self, model_name: str, dim: int, cache_dir: Path, batch_size: int = 64) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        dim: int,
+        cache_dir: Path,
+        batch_size: int = 64,
+        threads: int | None = None,
+    ) -> None:
         self.dim, self._batch = dim, batch_size
-        self._model = TextEmbedding(model_name=model_name, cache_dir=str(cache_dir))
+        self._model = TextEmbedding(
+            model_name=model_name, cache_dir=str(cache_dir), threads=threads
+        )
         probe = next(iter(self._model.embed(["dimension probe"])))
         if len(probe) != dim:
             raise ValueError(f"model {model_name} has dimension {len(probe)}, configured {dim}")

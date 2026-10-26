@@ -30,6 +30,7 @@ async def build_handlers(
         embedder=get_embedder(settings),
         corpus=load_corpus(Path(CONFIG_DIR) / "corpus.yaml"),
         concepts=load_concepts(Path(CONFIG_DIR) / "concepts.yaml"),
+        strategies=tuple(settings.chunk_strategies),
     )
     note_deps = NoteDeps(sm=sm, embedder=deps.embedder, data_dir=settings.data_dir)
     return {

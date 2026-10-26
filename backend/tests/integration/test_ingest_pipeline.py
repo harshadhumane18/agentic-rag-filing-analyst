@@ -201,3 +201,19 @@ async def test_identical_chunk_texts_are_embedded_once(deps: Deps, worker_sessio
     assert len(counting.seen) == len(set(counting.seen))
     (n,) = await q(worker_sessionmaker, "select count(*) from chunks")
     assert n[0] > len(counting.seen)  # some chunks share an embedding
+
+
+@respx.mock
+async def test_configured_strategies_only(deps: Deps, worker_sessionmaker: SM) -> None:
+    mock_document(AAPL_10K)
+    only = Deps(
+        deps.sm,
+        deps.edgar,
+        deps.embedder,
+        deps.corpus,
+        deps.concepts,
+        strategies=("section_tables",),
+    )
+    await ingest_filing(only, ctx("ingest_filing", filing_payload(AAPL_10K)))
+    rows = await q(worker_sessionmaker, "select distinct strategy from chunks")
+    assert [r.strategy for r in rows] == ["section_tables"]

@@ -8,6 +8,12 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ChunkStrategy = Literal["fixed", "section", "section_tables"]
+
+
+def _all_strategies() -> list[ChunkStrategy]:
+    return ["fixed", "section", "section_tables"]
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FA_", env_file=".env", extra="ignore")
@@ -35,6 +41,11 @@ class Settings(BaseSettings):
 
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
+    # ONNX threads per embedding model (None = all cores). With 2 concurrent jobs on a 16-core
+    # machine, 8 each avoids the jobs fighting over cores.
+    embedding_threads: int | None = None
+    # Which chunking strategies to embed for new filings (M3 compares them; see M1 report).
+    chunk_strategies: list[ChunkStrategy] = Field(default_factory=_all_strategies, min_length=1)
 
     # Ingestion worker: its own least-privilege role (fa_worker), never the owner.
     db_worker_url: SecretStr | None = None

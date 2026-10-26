@@ -50,6 +50,7 @@ class Deps:
     embedder: Embedder
     corpus: Corpus
     concepts: ConceptMap
+    strategies: tuple[str, ...] = ("fixed", "section", "section_tables")
 
 
 def _company(deps: Deps, cik: str) -> Company:
@@ -163,7 +164,9 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
         if t.rows:
             stored.append(StoredTable(b.table_index, t, key, b.char_start, b.char_end))
     meta = DocMeta(company.ticker, p["form"], fy, fp, f"{company.ticker} {p['form']} FY{fy} {fp}")
-    chunks = chunk_document(doc, sections, tables, meta)
+    chunks = [
+        c for c in chunk_document(doc, sections, tables, meta) if c.strategy in deps.strategies
+    ]
 
     await ctx.progress({"stage": "embedding", "chunks": len(chunks)})
     vectors = await embed_unique(deps.embedder, [c.embed_text for c in chunks])
