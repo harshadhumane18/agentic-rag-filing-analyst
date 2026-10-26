@@ -1,20 +1,15 @@
 """What an answering pipeline returns to the eval harness (shared by naive, hybrid, agent)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Protocol
 
-from filing_analyst.answers.schema import Answer, ChunkRef
+from filing_analyst.answers.schema import Answer
 from filing_analyst.auth.principal import Principal
 from filing_analyst.evals.golden import Question
+from filing_analyst.retrieval.types import RetrievedChunk
 
-
-@dataclass(frozen=True)
-class RetrievedChunk:
-    ref: ChunkRef
-    text: str
-    score: float
-    stage_scores: dict[str, float] = field(default_factory=dict)
+__all__ = ["AnswerPipeline", "PipelineOutput", "RetrievedChunk"]
 
 
 @dataclass(frozen=True)
