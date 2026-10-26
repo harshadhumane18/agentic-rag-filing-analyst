@@ -137,6 +137,10 @@ RLS_EXEMPT = {
     "sections",
     "filing_tables",
     "xbrl_facts",
+    # evaluation runs/results/labels: system data with no tenant column
+    "eval_runs",
+    "eval_results",
+    "human_labels",
 }
 
 
