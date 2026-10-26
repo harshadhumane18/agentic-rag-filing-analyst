@@ -1,0 +1,31 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "{\n  \"answer\": 4\n}",
+        "extra_content": {
+          "google": {
+            "thought_signature": "EmAKXgFpFH0TqwxQo2bdGWRLb4bL/pzxVmQJdkH5EVCDSJc2LshuTTNBGflnsRSk4FSG1Bm7Wq08VnWByPmiS9/PnY7dyIsi81q5Nx+DLVAn+G80fKxujk5UgvLv1HQ88cU="
+          }
+        },
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1792995681,
+  "id": "YPHeauO2LtK83LUP_ajnkQI",
+  "model": "gemini-flash-lite-latest",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 10,
+    "prompt_tokens": 26,
+    "total_tokens": 36
+  },
+  "_recorded": {
+    "provider": "gemini",
+    "model": "gemini-flash-lite-latest",
+    "date": "2026-10-26"
+  }
+}

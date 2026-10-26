@@ -1,8 +1,9 @@
 # LLM providers, model roles and as-if-paid prices. The ONLY place model ids live.
 #
 # Data rule (spec §12, ADR-0003): allows_private=false providers never see user-originated data.
-# Model ids are provisional until Task 14 (contract recording) checks each provider's /models
-# list with real keys; update the "checked" dates then.
+# Groq + Gemini model ids checked against each provider's live /models list on 2026-10-26, and
+# contract-tested (tool calls, JSON mode) — see tests/fixtures/llm. OpenRouter/Ollama ids are
+# unverified (no key / not running); verify before relying on them.
 
 providers:
   groq:

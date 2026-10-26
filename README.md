@@ -53,4 +53,4 @@ make record-llm-fixtures # record provider contract fixtures (needs keys in .env
 ## Repository status notes
 
 - **CI** (`.github/workflows/ci.yml`) runs once this repo is pushed to GitHub.
-- **Provider contract fixtures** must be recorded with real free-tier keys (`make record-llm-fixtures`). Until then, the offline contract test is skipped with a reason.
+- **Provider contract fixtures** for Groq and Gemini are recorded from real free-tier calls (`backend/tests/fixtures/llm`); re-record with `make record-llm-fixtures` when models change.

@@ -1,0 +1,40 @@
+{
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "extra_content": {
+              "google": {
+                "thought_signature": "EmAKXgFpFH0TEq9mJEmmZn/uJg3b2uwG353jUx5vnSN2iaT7IFvT7xweA5XgJz/BE0Fkr8PuGFXI9ZIwPKpLMntt/sH7UmMZFy2m/SF754uXmbSwWiyKN4TjaOee/q6lX7s="
+              }
+            },
+            "function": {
+              "arguments": "{\"city\":\"Pune\"}",
+              "name": "get_weather"
+            },
+            "id": "call_1795265",
+            "type": "function"
+          }
+        ]
+      }
+    }
+  ],
+  "created": 1792995684,
+  "id": "YfHeatnsO67Wz7sPhZSR0A4",
+  "model": "gemini-flash-lite-latest",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 16,
+    "prompt_tokens": 66,
+    "total_tokens": 82
+  },
+  "_recorded": {
+    "provider": "gemini",
+    "model": "gemini-flash-lite-latest",
+    "date": "2026-10-26"
+  }
+}
