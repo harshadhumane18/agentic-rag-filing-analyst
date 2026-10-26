@@ -21,6 +21,15 @@ from filing_analyst.fiscal import fiscal_period_for
 TAXONOMIES = ("us-gaap", "dei")
 BATCH = 1000
 
+UNIQUE_COLUMNS = (  # matches the table's UNIQUE NULLS NOT DISTINCT constraint
+    "cik",
+    "taxonomy",
+    "concept",
+    "unit",
+    "period_start",
+    "period_end",
+    "accession",
+)
 _facts = sa.table(
     "xbrl_facts",
     *(
@@ -124,16 +133,23 @@ def parse_companyfacts(body: dict[str, Any], company: Company) -> ParsedFacts:
 
 
 async def upsert_facts(sm: async_sessionmaker[AsyncSession], rows: list[FactRow]) -> int:
-    """Insert facts not yet present (unique per period + accession). Returns rows inserted."""
+    """Insert facts not yet present (unique per period + accession) and relabel existing ones
+    whose fiscal year/period changed. Returns rows inserted or relabelled."""
     inserted = 0
     async with tenant_session(sm, tenant_id=None, user_id=None) as s:
         for i in range(0, len(rows), BATCH):
-            stmt = (
-                insert(_facts)
-                .values([asdict(r) for r in rows[i : i + BATCH]])
-                .on_conflict_do_nothing()
-                .returning(_facts.c.id)
-            )
+            ins = insert(_facts).values([asdict(r) for r in rows[i : i + BATCH]])
+            stmt = ins.on_conflict_do_update(
+                index_elements=list(UNIQUE_COLUMNS),
+                set_={
+                    "fiscal_year": ins.excluded.fiscal_year,
+                    "fiscal_period": ins.excluded.fiscal_period,
+                },
+                where=sa.or_(
+                    _facts.c.fiscal_year != ins.excluded.fiscal_year,
+                    _facts.c.fiscal_period != ins.excluded.fiscal_period,
+                ),
+            ).returning(_facts.c.id)
             inserted += len((await s.execute(stmt)).all())
     return inserted
 

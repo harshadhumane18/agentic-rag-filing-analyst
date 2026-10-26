@@ -97,3 +97,16 @@ async def test_lookup_missing_returns_none(worker_sessionmaker: SM, app_sessionm
     ff = FinancialFacts(app_sessionmaker, CONCEPTS)
     assert await ff.lookup("AAPL", "revenue", 1999, "FY") is None
     assert await ff.lookup("ZZZZ", "revenue", 2024, "FY") is None
+
+
+async def test_reload_relabels_fiscal_year(worker_sessionmaker: SM) -> None:
+    from dataclasses import replace
+
+    await seed_company(worker_sessionmaker)
+    row = fact(1, "a-1", date(2023, 11, 3), "10-K")
+    assert await upsert_facts(worker_sessionmaker, [row]) == 1
+    assert await upsert_facts(worker_sessionmaker, [row]) == 0  # unchanged: untouched
+    assert await upsert_facts(worker_sessionmaker, [replace(row, fiscal_year=2024)]) == 1
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        fys = (await s.execute(text("select fiscal_year from xbrl_facts"))).scalars().all()
+    assert fys == [2024]

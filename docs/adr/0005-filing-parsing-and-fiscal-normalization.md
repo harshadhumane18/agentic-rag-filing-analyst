@@ -30,7 +30,8 @@ Answers must cite exact passages and tables, and numbers must land on the right 
    - Scale comes from "in millions/thousands/billions" in the table or the 300 chars before it.
    - Tables get a **deterministic** summary (caption, row labels, columns, scale) for retrieval. **No LLM summaries:** thousands of tables would exhaust free-tier quota, and templated text is reproducible.
 4. **Fiscal periods.**
-   - A filing's own DEI (`DocumentFiscalYearFocus`, `DocumentFiscalPeriodFocus`) wins. Otherwise the fiscal period is computed from the report date.
+   - A filing's **fiscal year** always comes from the company rule (report date + the company's `fiscal_year_offset`), the same rule the facts use, so filings and facts agree. A filing's own DEI `DocumentFiscalYearFocus` is **not** trusted: Kroger's flips convention between 10-Ks. DEI `DocumentFiscalPeriodFocus` still refines the period label.
+   - `fiscal_year_offset` is the most common (company label − computed year) over the company's **5 most recent** 10-Ks. A whole-history vote failed for TJX, which switched from start-year to end-year naming in 2022 (found in the first full-corpus check, fixed in parser v3).
    - Facts are normalized from **their own dates**: duration 350–380 days gives FY, 80–100 a quarter (counted from the fiscal-year start), 170–190 H1, 260–280 9M, no start date an instant. Year-end matching uses a ±10-day window around the nominal fiscal-year end.
    - Irregular durations are skipped and counted.
 5. **Versioned facts.** Facts are unique per `(cik, concept, unit, period, accession)`, so originals and amendments coexist. `FinancialFacts.lookup(…, basis="as_reported")` returns the earliest filed value for the period; `"latest"` returns the most recently filed.

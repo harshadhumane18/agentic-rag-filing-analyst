@@ -52,11 +52,14 @@ def test_irregular_duration_raises() -> None:
         fiscal_period_for(date(2024, 1, 1), date(2024, 2, 15), "1231")
 
 
-def test_dei_values_win_over_computed() -> None:
-    assert filing_fiscal(2023, "FY", date(2024, 9, 28), "10-K", "0926") == (2023, "FY")
-    assert filing_fiscal(None, None, date(2024, 9, 28), "10-K", "0926") == (2024, "FY")
-    assert filing_fiscal(None, None, date(2024, 12, 28), "10-Q", "0926") == (2025, "Q1")
-    assert filing_fiscal(2025, "bogus", date(2024, 12, 28), "10-Q/A", "0926") == (2025, "Q1")
+def test_company_rule_sets_year_dei_sets_period() -> None:
+    # A filing's own DEI fiscal year is unreliable (Kroger's flips convention between 10-Ks), so
+    # the year always comes from the company rule; DEI only refines the period label.
+    assert filing_fiscal("FY", date(2024, 9, 28), "10-K", "0926") == (2024, "FY")
+    assert filing_fiscal(None, date(2024, 12, 28), "10-Q", "0926") == (2025, "Q1")
+    assert filing_fiscal("Q2", date(2025, 3, 29), "10-Q", "0926") == (2025, "Q2")
+    assert filing_fiscal("bogus", date(2024, 12, 28), "10-Q/A", "0926") == (2025, "Q1")
+    assert filing_fiscal(None, date(2024, 2, 3), "10-K", "0130", offset=-1) == (2023, "FY")
 
 
 def test_nominal_end_clamps_invalid_day() -> None:

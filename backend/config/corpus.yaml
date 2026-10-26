@@ -131,7 +131,7 @@ companies:
   name: TJX COMPANIES INC /DE/
   sector: retail
   fiscal_year_end: '0201'
-  fiscal_year_offset: -1
+  fiscal_year_offset: 0
 - ticker: DG
   cik: 0000029534
   name: DOLLAR GENERAL CORP

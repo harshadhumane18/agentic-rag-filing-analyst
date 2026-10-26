@@ -32,7 +32,7 @@ def test_offset_applies_to_years_and_periods() -> None:
         2023,
         "Q1",
     )
-    assert filing_fiscal(None, None, date(2024, 1, 28), "10-K", "0131", offset=-1) == (2023, "FY")
+    assert filing_fiscal(None, date(2024, 1, 28), "10-K", "0131", offset=-1) == (2023, "FY")
 
 
 def test_instants_at_period_ends_get_period_labels() -> None:
@@ -101,3 +101,34 @@ async def test_cik_override_resolves_predecessor(tmp_path: Path) -> None:
     c = EdgarClient(UA, 10.0, tmp_path, sleep=t.sleep, clock=t.clock)
     (co,) = await resolve_companies(c, {"energy": ["XOM"]}, overrides={"XOM": "0000034088"})
     assert (co.cik, co.name, co.fiscal_year_offset) == ("0000034088", "EXXON MOBIL CORP", 0)
+
+
+def _history(pairs: list[tuple[str, int]]) -> dict[str, object]:
+    entries = [
+        {
+            "start": f"{int(end[:4]) - 1}{end[4:]}",
+            "end": end,
+            "val": 1,
+            "accn": f"a{end}",
+            "fy": fy,
+            "fp": "FY",
+            "form": "10-K",
+            "filed": end,
+        }
+        for end, fy in pairs
+    ]
+    return {"facts": {"us-gaap": {"Revenues": {"units": {"USD": entries}}}}}
+
+
+def test_offset_follows_recent_convention_not_full_history() -> None:
+    # TJX: labelled years by their start until FY ending Jan 2022, by their end since then.
+    old = [(f"{y}-01-30", y - 1) for y in range(2010, 2021)]
+    recent = [(f"{y}-01-30", y) for y in range(2022, 2027)]
+    assert fiscal_year_offset(_history(old + recent), "0130") == 0
+
+
+def test_offset_majority_of_recent_years_when_filer_is_inconsistent() -> None:
+    # Kroger's 10-K fy tags: 2021, 2022, 2024 (!), 2025 (!), 2025 for years ending 2022..2026.
+    kr = [("2022-01-29", 2021), ("2023-01-28", 2022), ("2024-02-03", 2024)]
+    kr += [("2025-02-01", 2025), ("2026-01-31", 2025)]
+    assert fiscal_year_offset(_history(kr), "0130") == -1

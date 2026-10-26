@@ -2,4 +2,4 @@
 
 # 2: M1 review fixes (table columns/scale/captions, "$" spacing, section-overlap chunking,
 #    fiscal-year offsets, instant labels)
-PARSER_VERSION = "2"
+PARSER_VERSION = "3"

@@ -73,11 +73,16 @@ async def company_profile(client: EdgarClient, cik: str) -> tuple[str, str]:
     return str(data["name"]), str(data["fiscalYearEnd"])
 
 
+RECENT_10KS = 5
+
+
 def fiscal_year_offset(companyfacts: dict[str, Any], fye: str) -> int:
     """The company's own fiscal-year label minus the computed year, from its 10-K facts.
 
     For each 10-K, the annual period ending latest is the report's own year; its filing-level
-    `fy` is the company's label for that year. The most common difference wins (0 if none).
+    `fy` is the company's label for that year. Only the most recent RECENT_10KS reports vote
+    (TJX switched convention in 2022 and its older years would outvote the current one); the
+    most common difference wins, ties going to the most recent report (0 if none).
     """
     from collections import Counter
     from datetime import date as _date
@@ -94,10 +99,12 @@ def fiscal_year_offset(companyfacts: dict[str, Any], fye: str) -> int:
                     days = (_date.fromisoformat(e["end"]) - _date.fromisoformat(e["start"])).days
                     if 350 <= days <= 380 and e["end"] > current.get(e["accn"], ("", 0))[0]:
                         current[e["accn"]] = (e["end"], int(e["fy"]))
-    diffs = Counter(
-        fy - fiscal_year_for(_date.fromisoformat(end), fye) for end, fy in current.values()
-    )
-    return diffs.most_common(1)[0][0] if diffs else 0
+    recent = sorted(current.values(), reverse=True)[:RECENT_10KS]
+    diffs = [fy - fiscal_year_for(_date.fromisoformat(end), fye) for end, fy in recent]
+    if not diffs:
+        return 0
+    counts = Counter(diffs)
+    return max(counts, key=lambda d: (counts[d], -diffs.index(d)))
 
 
 async def resolve_companies(

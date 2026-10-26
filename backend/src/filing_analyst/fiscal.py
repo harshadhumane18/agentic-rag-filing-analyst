@@ -70,11 +70,13 @@ def fiscal_period_for(
 
 
 def filing_fiscal(
-    dei_fy: int | None, dei_fp: str | None, report_date: date, form: str, fye: str, offset: int = 0
+    dei_fp: str | None, report_date: date, form: str, fye: str, offset: int = 0
 ) -> tuple[int, str]:
-    """A filing's own DEI fiscal focus wins; otherwise compute from its report date."""
+    """The fiscal year always comes from the company rule (report date + offset), the same rule
+    the XBRL facts use, so filings and facts agree. A filing's own DEI fiscal year is not
+    trusted: filers change conventions between filings. DEI only refines the period label."""
     computed = _computed_year(report_date, fye)
-    fy = dei_fy if dei_fy else computed + offset
+    fy = computed + offset
     if dei_fp in VALID_PERIODS and dei_fp != "I":
         return fy, dei_fp
     if form.startswith("10-K"):

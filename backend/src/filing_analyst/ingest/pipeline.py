@@ -105,7 +105,7 @@ async def ingest_company(deps: Deps, ctx: JobContext) -> None:
     queued, annual_years = 0, set()
     for r in refs:
         fy, _ = filing_fiscal(
-            None, None, r.report_date, r.form, company.fiscal_year_end, company.fiscal_year_offset
+            None, r.report_date, r.form, company.fiscal_year_end, company.fiscal_year_offset
         )
         if fy not in years:
             continue
@@ -131,7 +131,7 @@ async def ingest_company(deps: Deps, ctx: JobContext) -> None:
         deps.sm,
         kind="load_xbrl",
         payload={"cik": company.cik},
-        idempotency_key=f"xbrl:{company.cik}:{date.today().isoformat()}",
+        idempotency_key=f"xbrl:{company.cik}:{PARSER_VERSION}:{date.today().isoformat()}",
     )
     await ctx.progress({"filings_enqueued": queued})
     if missing := sorted(years - annual_years):
@@ -173,9 +173,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
 
     await ctx.progress({"stage": "parsing"})
     doc = await asyncio.to_thread(normalize_html, raw)
-    dei_fy = doc.dei.get("DocumentFiscalYearFocus", "")
     fy, fp = filing_fiscal(
-        int(dei_fy) if dei_fy.isdigit() else None,
         doc.dei.get("DocumentFiscalPeriodFocus"),
         date.fromisoformat(p["report_date"]),
         p["form"],
