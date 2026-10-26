@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from filing_analyst.config import get_settings
 from filing_analyst.corpus.manifest import CORPUS_FORMS, load_concepts, load_corpus
@@ -129,15 +131,91 @@ async def fetch_fixtures() -> int:
     return 0
 
 
+SAMPLE = ("AAPL", "JPM", "WMT")
+
+
+def _worker_sm() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
+    from filing_analyst.db.engine import make_engine, make_sessionmaker
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required (run inside the worker container)")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    return engine, make_sessionmaker(engine)
+
+
+async def enqueue_companies(tickers: list[str] | None, fiscal_years: list[int] | None) -> int:
+    from datetime import date
+
+    from filing_analyst.jobs.queue import enqueue
+
+    corpus = load_corpus(CONFIG / "corpus.yaml")
+    companies = [corpus.by_ticker(t) for t in tickers] if tickers else corpus.companies
+    scope = ",".join(map(str, fiscal_years)) if fiscal_years else "all"
+    engine, sm = _worker_sm()
+    try:
+        for c in companies:
+            payload: dict[str, Any] = {"cik": c.cik}
+            if fiscal_years:
+                payload["fiscal_years"] = fiscal_years
+            await enqueue(
+                sm,
+                kind="ingest_company",
+                payload=payload,
+                idempotency_key=f"company:{c.cik}:{scope}:{date.today().isoformat()}",
+            )
+    finally:
+        await engine.dispose()
+    print(f"enqueued ingest_company for {len(companies)} companies (scope: {scope})")
+    return 0
+
+
+async def status() -> int:
+    from filing_analyst.db.tenant import tenant_session
+
+    engine, sm = _worker_sm()
+    try:
+        async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+            rows = (
+                await s.execute(
+                    text("select kind, status, count(*) n from jobs group by 1, 2 order by 1, 2")
+                )
+            ).all()
+            counts = (
+                await s.execute(
+                    text(
+                        "select (select count(*) from filings) f, "
+                        "(select count(*) from documents) d, "
+                        "(select count(*) from chunks) c, (select count(*) from xbrl_facts) x"
+                    )
+                )
+            ).one()
+    finally:
+        await engine.dispose()
+    for r in rows:
+        print(f"{r.kind:16} {r.status:8} {r.n}")
+    print(f"filings={counts.f} documents={counts.d} chunks={counts.c} xbrl_facts={counts.x}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.ingest")
     sub = parser.add_subparsers(dest="cmd", required=True)
     vm = sub.add_parser("validate-manifest")
     vm.add_argument("--write", action="store_true")
     sub.add_parser("fetch-fixtures")
+    sub.add_parser("sample")
+    sub.add_parser("all")
+    sub.add_parser("status")
     args = parser.parse_args()
     if args.cmd == "validate-manifest":
         sys.exit(asyncio.run(validate_manifest(args.write)))
+    if args.cmd == "sample":
+        sys.exit(asyncio.run(enqueue_companies(list(SAMPLE), [2024])))
+    if args.cmd == "all":
+        sys.exit(asyncio.run(enqueue_companies(None, None)))
+    if args.cmd == "status":
+        sys.exit(asyncio.run(status()))
     sys.exit(asyncio.run(fetch_fixtures()))
 
 

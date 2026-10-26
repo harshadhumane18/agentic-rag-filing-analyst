@@ -6,15 +6,22 @@ ENV_FILE := .env
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
-up: ## Build and start db + migrations + api, then seed the demo world
-	docker compose up -d --build --wait db api
+up: ## Build and start db, migrations, api and worker; seed demo world; ingest a 3-company sample
+	docker compose up -d --build --wait db api worker
 	docker compose run --rm migrate python -m filing_analyst.scripts.seed
+	docker compose run --rm worker python -m filing_analyst.scripts.ingest sample
 
 down: ## Stop the stack (keeps data volumes)
 	docker compose down
 
-logs: ## Follow api logs
-	docker compose logs -f api
+logs: ## Follow api and worker logs
+	docker compose logs -f api worker
+
+ingest-all: ## Enqueue the full corpus (32 companies, FY2022-FY2024)
+	docker compose run --rm worker python -m filing_analyst.scripts.ingest all
+
+ingest-status: ## Job counts and corpus totals
+	docker compose run --rm worker python -m filing_analyst.scripts.ingest status
 
 seed: ## Re-run the idempotent demo seed
 	docker compose run --rm migrate python -m filing_analyst.scripts.seed

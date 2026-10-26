@@ -178,3 +178,26 @@ async def test_load_xbrl_idempotent(deps: Deps, worker_sessionmaker: SM) -> None
     n = len(await q(worker_sessionmaker, "select 1 from xbrl_facts"))
     await load_xbrl(deps, ctx("load_xbrl", {"cik": "0000320193"}))
     assert n > 1000 and len(await q(worker_sessionmaker, "select 1 from xbrl_facts")) == n
+
+
+class CountingEmbedder(HashEmbedder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    def embed_documents(self, texts):  # type: ignore[no-untyped-def]
+        self.seen += list(texts)
+        return super().embed_documents(texts)
+
+
+@respx.mock
+async def test_identical_chunk_texts_are_embedded_once(deps: Deps, worker_sessionmaker: SM) -> None:
+    mock_document(AAPL_10K)
+    counting = CountingEmbedder()
+    await ingest_filing(
+        Deps(deps.sm, deps.edgar, counting, deps.corpus, deps.concepts),
+        ctx("ingest_filing", filing_payload(AAPL_10K)),
+    )
+    assert len(counting.seen) == len(set(counting.seen))
+    (n,) = await q(worker_sessionmaker, "select count(*) from chunks")
+    assert n[0] > len(counting.seen)  # some chunks share an embedding

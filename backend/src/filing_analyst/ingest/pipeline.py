@@ -69,6 +69,14 @@ async def _upsert_company(s: AsyncSession, c: Company) -> None:
     )
 
 
+async def embed_unique(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    """Embed each distinct text once (strategies share many identical chunks), off the loop."""
+    unique = list(dict.fromkeys(texts))
+    vecs = await asyncio.to_thread(embedder.embed_documents, unique)
+    by_text = dict(zip(unique, vecs, strict=True))
+    return [by_text[t] for t in texts]
+
+
 async def ingest_company(deps: Deps, ctx: JobContext) -> None:
     company = _company(deps, ctx.payload["cik"])
     years = set(ctx.payload.get("fiscal_years") or deps.corpus.fiscal_years)
@@ -158,7 +166,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
     chunks = chunk_document(doc, sections, tables, meta)
 
     await ctx.progress({"stage": "embedding", "chunks": len(chunks)})
-    vectors = await asyncio.to_thread(deps.embedder.embed_documents, [c.embed_text for c in chunks])
+    vectors = await embed_unique(deps.embedder, [c.embed_text for c in chunks])
 
     await ctx.progress({"stage": "writing"})
     async with tenant_session(deps.sm, tenant_id=None, user_id=None) as s:

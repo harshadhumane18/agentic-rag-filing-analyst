@@ -9,15 +9,22 @@ It's built as a production-grade system:
 - resilient free-tier LLM routing
 - full observability
 
-> **Status:** M0 (foundations) is complete: tenancy and RLS, auth, the resilient LLM client, the one-command stack and CI. See the [roadmap](docs/superpowers/plans/2026-10-23-roadmap.md) for M1–M8.
+> **Status:** M0 (foundations) and M1 (ingestion + XBRL) are complete:
+> - **M0:** tenancy and RLS, auth, the resilient LLM client, the one-command stack, CI
+> - **M1:** SEC filings parsed into Item sections and structured tables, XBRL facts normalized to fiscal periods and versioned by filing, 3 chunking strategies with CPU embeddings, a Postgres job queue, team-private notes
+>
+> See the [roadmap](docs/superpowers/plans/2026-10-23-roadmap.md) for M2–M8.
 
 ## Quickstart
 
 Requires Docker and `make`. For running tests outside Docker: Python 3.12 + [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cp .env.example .env    # replace every change-me-* value; add free LLM keys if you have them
-make up                 # builds the image, starts Postgres, runs migrations, starts the API, seeds demo data
+cp .env.example .env    # replace every change-me-* value; set SEC_USER_AGENT="Name email"; add free LLM keys
+make up                 # build; start Postgres, migrations, API and ingestion worker; seed demo teams,
+                        # users and notes; ingest a 3-company sample (AAPL, JPM, WMT · FY2024)
+make ingest-status      # job progress and corpus totals
+make ingest-all         # full corpus: 32 companies × FY2022–FY2024 10-K/10-Q (+ amendments) + XBRL
 curl localhost:8000/health/ready
 ```
 
@@ -49,6 +56,9 @@ make record-llm-fixtures # record provider contract fixtures (needs keys in .env
   - [0001 pgvector](docs/adr/0001-pgvector-over-dedicated-vector-db.md)
   - [0002 RLS-first tenancy](docs/adr/0002-rls-first-tenancy.md)
   - [0003 LLM routing and fallback](docs/adr/0003-llm-routing-and-fallback.md)
+  - [0004 Postgres job queue](docs/adr/0004-postgres-job-queue.md)
+  - [0005 Filing parsing and fiscal normalization](docs/adr/0005-filing-parsing-and-fiscal-normalization.md)
+- [M1 ingestion report](docs/reports/m1-ingestion.md)
 
 ## Repository status notes
 

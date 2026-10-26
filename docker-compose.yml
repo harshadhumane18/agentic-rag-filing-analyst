@@ -20,6 +20,10 @@ services:
     image: filing-analyst-backend:local
     command: ["alembic", "upgrade", "head"]
     env_file: .env
+    environment:
+      FA_DATA_DIR: /data
+    volumes:
+      - app-data:/data  # the seed writes demo note uploads here
     depends_on:
       db:
         condition: service_healthy
@@ -68,8 +72,11 @@ services:
       migrate:
         condition: service_completed_successfully
     stop_grace_period: 45s
-    healthcheck:
-      disable: true
+    healthcheck:  # liveness: the worker process (PID 1) is running
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
   ollama:
     image: ollama/ollama:0.12.6
@@ -80,25 +87,4 @@ services:
 volumes:
   app-data:
   pgdata:
-  worker:
-    image: filing-analyst-backend:local
-    command: ["python", "-m", "filing_analyst.jobs.worker"]
-    env_file: .env
-    environment:
-      # Runs as the least-privilege fa_worker role only; no owner/API credentials.
-      FA_DB_OWNER_URL: ""
-      FA_DB_APP_URL: ""
-      FA_APP_DB_PASSWORD: ""
-      FA_WORKER_DB_PASSWORD: ""
-      POSTGRES_PASSWORD: ""
-      FA_DATA_DIR: /data
-    volumes:
-      - app-data:/data
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    stop_grace_period: 45s
-    healthcheck:
-      disable: true
-
   ollama:
