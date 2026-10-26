@@ -11,7 +11,7 @@ It's built as a production-grade system:
 
 > **Status:** M0 (foundations) and M1 (ingestion + XBRL) are complete:
 > - **M0:** tenancy and RLS, auth, the resilient LLM client, the one-command stack, CI
-> - **M1:** SEC filings parsed into Item sections and structured tables, XBRL facts normalized to fiscal periods and versioned by filing, 3 chunking strategies with CPU embeddings, a Postgres job queue, team-private notes
+> - **M1:** SEC filings parsed into Item sections and structured tables, XBRL facts normalized to fiscal periods and versioned by filing, 3 chunking strategies with CPU (or opt-in GPU) embeddings, a Postgres job queue, team-private notes
 >
 > See the [roadmap](docs/superpowers/plans/2026-10-23-roadmap.md) for M2–M8.
 
