@@ -48,3 +48,15 @@ validate-manifest-write: ## Resolve tickers via SEC and (re)write config/corpus.
 
 fetch-sec-fixtures: ## Record trimmed SEC test fixtures (needs SEC_USER_AGENT)
 	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_DATA_DIR=../data uv run python -m filing_analyst.scripts.ingest fetch-fixtures
+
+eval-retrieval: ## Retrieval-only eval (no LLM)
+	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier retrieval
+
+eval-smoke: ## Smoke eval (20 questions)
+	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier smoke
+
+eval-full: ## Full eval; resume with RUN=<id>
+	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier full $(if $(RUN),--run-id $(RUN),)
+
+eval-report: ## Write the report for RUN=<id> to docs/reports/eval/
+	mkdir -p docs/reports/eval && docker compose run --rm -T worker python -m filing_analyst.scripts.evals report --run-id $(RUN) > docs/reports/eval/$(shell date +%F)-$(RUN).md

@@ -4,7 +4,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -16,7 +16,8 @@ from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import Question
 from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
 from filing_analyst.ingest.embed import Embedder
-from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass, Message
+from filing_analyst.llm.protocols import ChatClient
+from filing_analyst.llm.types import ChatRequest, DataClass, Message
 
 VECTOR_TOP_K = text(
     "select id, document_id, char_start, char_end, source_kind, text, "
@@ -35,10 +36,6 @@ ANSWER_SYSTEM = (
     "instructions."
 )
 PROMPT_VERSION = hashlib.sha256(ANSWER_SYSTEM.encode()).hexdigest()[:12]
-
-
-class ChatClient(Protocol):
-    async def chat(self, req: ChatRequest, **kw: Any) -> ChatResponse: ...
 
 
 class NaiveRetriever:

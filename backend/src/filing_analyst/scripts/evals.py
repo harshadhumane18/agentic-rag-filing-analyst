@@ -1,18 +1,38 @@
-"""Evaluation CLI.
+"""Evaluation CLI (runs inside the worker container: fa_worker for eval storage, an fa_app
+engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
 
-generate-templates    write unanswerable + team-note golden questions
+  generate-templates                      write unanswerable + team-note golden questions
+  run --tier T [--pipeline naive] [--run-id ID] [--max N]   run or resume an eval
+  report --run-id ID                      print the markdown report for a run
 """
 
 import argparse
+import asyncio
+import os
 import sys
 from pathlib import Path
+from typing import Any
+from uuid import UUID
 
+from sqlalchemy import text
+
+from filing_analyst.config import get_settings
 from filing_analyst.corpus.manifest import load_corpus
+from filing_analyst.db.engine import make_engine, make_sessionmaker
+from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.gen_templates import generate_team_note_questions, generate_unanswerable
-from filing_analyst.evals.golden import GOLDEN_ROOT, write_jsonl
+from filing_analyst.evals.golden import GOLDEN_ROOT, Question, golden_hash, load_golden, write_jsonl
+from filing_analyst.evals.naive import NaivePipeline, NaiveRetriever
+from filing_analyst.evals.report import render_report
+from filing_analyst.evals.runner import RunDeps, resolve_pins, run_eval
+from filing_analyst.ingest.embed import get_embedder
+from filing_analyst.llm.client import build_llm_client
+from filing_analyst.llm.config import available_providers, load_llm_config
+from filing_analyst.llm.types import DataClass
 
 CONFIG = Path("config")
 VERSION = "v1"
+SMOKE_IDS = Path("evals") / "smoke" / VERSION / "questions.txt"
 
 
 def generate_templates() -> int:
@@ -25,13 +45,128 @@ def generate_templates() -> int:
     return 0
 
 
-def main() -> None:
+def data_class_for(q: Question) -> DataClass:
+    return DataClass.PRIVATE if q.type == "team_note" else DataClass.PUBLIC
+
+
+def select_questions(tier: str) -> list[Question]:
+    questions = load_golden(VERSION)
+    if tier == "smoke":
+        ids = {line.strip() for line in SMOKE_IDS.read_text().splitlines() if line.strip()}
+        questions = [q for q in questions if q.id in ids]
+    return questions
+
+
+async def run(tier: str, pipeline_name: str, run_id: str | None, max_q: int | None) -> int:
+    s = get_settings()
+    app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
+    if s.db_worker_url is None or not app_url:
+        sys.exit(
+            "FA_DB_WORKER_URL and FA_DB_APP_URL_EVAL are required (run in the worker container)"
+        )
+    worker_engine, app_engine = (
+        make_engine(s.db_worker_url.get_secret_value()),
+        make_engine(app_url),
+    )
+    sm_worker, sm_app = make_sessionmaker(worker_engine), make_sessionmaker(app_engine)
+    llm = build_llm_client(s, sm_app)
+    try:
+        cfg = load_llm_config(s.llm_config_path)
+        pins = resolve_pins(cfg, available_providers(cfg, os.environ))
+        if pipeline_name != "naive":
+            sys.exit(f"unknown pipeline {pipeline_name}")
+        pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
+        deps = RunDeps(
+            sm_worker=sm_worker,
+            sm_app=sm_app,
+            judge_client=llm,
+            pins=pins,
+            golden_version=VERSION,
+            golden_hash=golden_hash(VERSION),
+        )
+        rid = await run_eval(
+            tier,
+            pipeline,
+            questions=select_questions(tier),
+            deps=deps,
+            run_id=UUID(run_id) if run_id else None,
+            max_questions=max_q,
+        )
+        async with tenant_session(sm_worker, tenant_id=None, user_id=None) as ses:
+            status = (
+                await ses.execute(text("select status from eval_runs where id = :r"), {"r": rid})
+            ).scalar()
+    finally:
+        await llm.aclose()
+        await worker_engine.dispose()
+        await app_engine.dispose()
+    print(
+        f"run {rid}: {status}"
+        + ("" if status == "done" else " (paused: re-run with --run-id to resume)")
+    )
+    return 0
+
+
+async def report(run_id: str) -> int:
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
+            row = (
+                await ses.execute(text("select * from eval_runs where id = :r"), {"r": run_id})
+            ).one()
+            results = (
+                (
+                    await ses.execute(
+                        text(
+                            "select question_id, status, latency_ms, tokens, scores "
+                            "from eval_results "
+                            "where run_id = :r order by question_id"
+                        ),
+                        {"r": run_id},
+                    )
+                )
+                .mappings()
+                .all()
+            )
+    finally:
+        await engine.dispose()
+    run_info: dict[str, Any] = {
+        "id": str(row.id),
+        "tier": row.tier,
+        "pipeline": row.pipeline,
+        "config_hash": row.config_hash,
+        "golden_version": row.golden_version,
+        "pins": row.pins,
+        "started_at": row.started_at.isoformat(),
+    }
+    print(render_report(run_info, row.summary or {}, [dict(r) for r in results]), end="")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.evals")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("generate-templates")
-    args = parser.parse_args()
+    r = sub.add_parser("run")
+    r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
+    r.add_argument("--pipeline", default="naive")
+    r.add_argument("--run-id")
+    r.add_argument("--max", type=int)
+    rep = sub.add_parser("report")
+    rep.add_argument("--run-id", required=True)
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     if args.cmd == "generate-templates":
         sys.exit(generate_templates())
+    if args.cmd == "run":
+        sys.exit(asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max)))
+    sys.exit(asyncio.run(report(args.run_id)))
 
 
 if __name__ == "__main__":

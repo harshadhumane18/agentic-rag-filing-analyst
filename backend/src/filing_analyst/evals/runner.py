@@ -21,7 +21,6 @@ from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import NoteExpected, Question, TextExpected
 from filing_analyst.evals.judges import (
-    ChatClient,
     JudgeVerdict,
     calibrate,
     in_secondary_sample,
@@ -42,6 +41,7 @@ from filing_analyst.evals.metrics import (
 from filing_analyst.evals.pipeline import AnswerPipeline
 from filing_analyst.llm.config import LlmConfig, RouteConfig
 from filing_analyst.llm.errors import NoAllowedProviderError, PinnedRouteUnavailableError
+from filing_analyst.llm.protocols import ChatClient
 
 SM = async_sessionmaker[AsyncSession]
 ROLES = ("reasoning", "judge", "judge_secondary")

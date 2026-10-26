@@ -1,0 +1,58 @@
+from filing_analyst.evals.report import render_report
+
+RUN = {
+    "id": "r1",
+    "tier": "full",
+    "pipeline": "naive",
+    "config_hash": "abc123",
+    "golden_version": "v1",
+    "pins": {"reasoning": {"provider": "groq", "model": "big"}},
+    "started_at": "2026-10-27T10:00:00",
+}
+EST = {"value": 0.8, "lo": 0.49, "hi": 0.943, "n": 10}
+SUMMARY = {
+    "overall": {"correct": EST, "hit@5": {"value": 0.5, "lo": 0.2, "hi": 0.8, "n": 10}},
+    "by_type": {"lookup": {"correct": EST}, "narrative": {"faithfulness": EST}},
+    "calibration": {
+        "agreement": 0.9,
+        "kappa": 0.8,
+        "n": 20,
+        "inter_agreement": 1.0,
+        "inter_n": 4,
+        "disagreements": [],
+    },
+    "errors": ["narrative-003"],
+}
+RESULTS = [
+    {
+        "question_id": "lookup-001",
+        "status": "scored",
+        "latency_ms": 100,
+        "tokens": 50,
+        "scores": {"correct": False},
+    },
+    {
+        "question_id": "lookup-002",
+        "status": "scored",
+        "latency_ms": 300,
+        "tokens": 70,
+        "scores": {"correct": True},
+    },
+]
+
+
+def test_report_contents_and_determinism() -> None:
+    md = render_report(RUN, SUMMARY, RESULTS)
+    assert md == render_report(RUN, SUMMARY, RESULTS)
+    assert "# Eval report: naive · full" in md and "abc123" in md and "groq/big" in md
+    assert "0.80 [0.49, 0.94] (n=10)" in md
+    assert "| lookup |" in md and "| narrative |" in md
+    assert "Cohen's κ 0.80" in md and "narrative-003" in md
+    assert "p50 100 ms" in md and "p95 300 ms" in md and "lookup-001" in md
+
+
+def test_cli_parser() -> None:
+    from filing_analyst.scripts.evals import build_parser
+
+    a = build_parser().parse_args(["run", "--tier", "smoke", "--run-id", "x", "--max", "5"])
+    assert (a.cmd, a.tier, a.pipeline, a.run_id, a.max) == ("run", "smoke", "naive", "x", 5)
