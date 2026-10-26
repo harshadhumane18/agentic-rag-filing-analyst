@@ -93,3 +93,16 @@ async def test_cannot_revoke_other_teams_key(
 async def test_malformed_bearer_is_401(api: httpx.AsyncClient, header: str) -> None:
     r = await api.get("/api/v1/auth/me", headers={"Authorization": header})
     assert r.status_code == 401 and r.json()["error"]["code"] == "not_authenticated"
+
+
+async def test_key_stops_working_when_creator_leaves_team(
+    api: httpx.AsyncClient, single: SeedUser, migrated_db: DbUrls, owner_engine
+) -> None:  # type: ignore[no-untyped-def]  # review I4
+    from sqlalchemy import text
+
+    await login(api, single)
+    key = (await api.post(KEYS, json={"name": "k"})).json()["key"]
+    async with owner_engine.begin() as c:
+        await c.execute(text("delete from memberships where user_id = :u"), {"u": single.user_id})
+    async with client_for(build_app(migrated_db)) as anon:
+        assert (await anon.get("/api/v1/auth/me", headers=bearer(key))).status_code == 401

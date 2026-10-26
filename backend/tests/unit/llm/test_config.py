@@ -52,3 +52,12 @@ def test_shipped_config_is_valid() -> None:
     assert {"reasoning", "fast", "judge", "judge_secondary"} <= set(shipped.roles)
     assert shipped.providers["gemini"].allows_private is False
     assert shipped.providers["openrouter"].allows_private is False
+
+
+def test_config_rejects_zero_max_attempts(tmp_path: Path) -> None:  # review I1
+    p = tmp_path / "bad.yaml"
+    p.write_text(
+        CONFIG_YAML.replace("allows_private: true}", "allows_private: true, max_attempts: 0}", 1)
+    )
+    with pytest.raises(ValueError):
+        load_llm_config(p)

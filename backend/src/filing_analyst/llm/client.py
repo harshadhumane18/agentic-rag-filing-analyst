@@ -104,8 +104,8 @@ class LlmClient:
 
         for route in routes:
             key = cache_key(route.provider, route.model, req) if use_cache else None
-            if key is not None and self._cache is not None:
-                hit = await self._cache.get(key)
+            if key is not None:
+                hit = await self._cache_get(key)
                 if hit is not None:
                     with self._span(route, role, data_class) as span:
                         span.set_attribute("fa.cache_hit", True)
@@ -127,7 +127,13 @@ class LlmClient:
                     span.set_attribute("fa.cache_hit", False)
                     try:
                         resp = await self._providers[route.provider].chat(route.model, req)
-                    except ProviderError as exc:
+                    except BaseException as exc:
+                        if not isinstance(exc, ProviderError):
+                            # Unexpected error or cancellation: still release the breaker's
+                            # half-open trial, or the provider would be skipped forever.
+                            breaker.record_failure()
+                            raise
+
                         span.set_attribute("error.type", exc.kind.value)
                         span.set_status(StatusCode.ERROR)
                         error: ProviderError | None = exc
@@ -143,8 +149,8 @@ class LlmClient:
                     breaker.record_success()
                     cost = cost_usd(self._cfg.prices, route.provider, route.model, resp.usage)
                     await self._record(rec(route, "ok", attempt, resp=resp, cost=cost))
-                    if key is not None and self._cache is not None:
-                        await self._cache.put(key, resp)
+                    if key is not None:
+                        await self._cache_put(key, resp)
                     return resp
 
                 breaker.record_failure()
@@ -175,6 +181,20 @@ class LlmClient:
 
     def _span(self, route: RouteConfig, role: str, data_class: DataClass) -> "_SpanCtx":
         return _SpanCtx(route, role, data_class)
+
+    async def _cache_get(self, key: str) -> ChatResponse | None:
+        try:
+            return await self._cache.get(key) if self._cache else None
+        except Exception:  # a cache outage is a miss, never a failed request
+            log.warning("LLM cache read failed; treating as miss", exc_info=True)
+            return None
+
+    async def _cache_put(self, key: str, resp: ChatResponse) -> None:
+        try:
+            if self._cache:
+                await self._cache.put(key, resp)
+        except Exception:
+            log.warning("LLM cache write failed; returning the response anyway", exc_info=True)
 
     async def _record(self, record: CallRecord) -> None:
         if self._recorder is None:

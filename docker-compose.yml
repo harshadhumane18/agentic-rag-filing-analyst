@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-filing_analyst}
     ports:
-      - "${FA_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${FA_DB_PORT:-5432}:5432"  # local only: never expose the superuser to the LAN
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -28,11 +28,16 @@ services:
   api:
     image: filing-analyst-backend:local
     env_file: .env
+    environment:
+      # The API runs only as the RLS-bound fa_app role; blank out owner/superuser credentials.
+      FA_DB_OWNER_URL: ""
+      FA_APP_DB_PASSWORD: ""
+      POSTGRES_PASSWORD: ""
     depends_on:
       migrate:
         condition: service_completed_successfully
     ports:
-      - "${FA_API_PORT:-8000}:8000"
+      - "127.0.0.1:${FA_API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
       interval: 5s

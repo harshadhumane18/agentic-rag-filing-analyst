@@ -12,6 +12,7 @@ class ErrorKind(StrEnum):
     CONNECTION = "connection"
     AUTH = "auth"
     BAD_REQUEST = "bad_request"
+    UNSUPPORTED = "unsupported"  # this provider/model cannot serve the request; try the next
     MALFORMED = "malformed"
 
 
@@ -24,7 +25,7 @@ RETRYABLE = frozenset(
         ErrorKind.MALFORMED,
     }
 )
-FALLBACK_ELIGIBLE = RETRYABLE | {ErrorKind.AUTH}
+FALLBACK_ELIGIBLE = RETRYABLE | {ErrorKind.AUTH, ErrorKind.UNSUPPORTED}
 
 
 class ProviderError(Exception):

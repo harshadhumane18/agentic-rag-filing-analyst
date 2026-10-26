@@ -140,3 +140,66 @@ async def test_no_auth_header_without_key(cfg: LlmConfig) -> None:
     )
     await OpenAICompatProvider(cfg.providers["ollama"], None).chat("small", REQ)
     assert "authorization" not in route.calls[0].request.headers
+
+
+def _odd(message: Any) -> dict[str, Any]:
+    return {"choices": [{"message": message, "finish_reason": "stop"}]}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _odd("a string message"),
+        _odd({"content": None, "tool_calls": {"not": "a list"}}),
+        _odd({"content": None, "tool_calls": ["not a dict"]}),
+        _odd({"content": None, "tool_calls": [{"id": "1", "function": "not a dict"}]}),
+        _odd({"content": [{"type": "text", "text": "parts"}]}),
+        _odd(
+            {
+                "content": None,
+                "tool_calls": [{"id": "1", "function": {"name": 7, "arguments": "{}"}}],
+            }
+        ),
+        {"choices": [{"message": {"content": "x"}, "finish_reason": 5}]},
+        _odd({"content": None}),
+        _odd({"content": ""}),
+    ],
+)
+def test_unexpected_shapes_are_malformed_not_crashes(body: dict[str, Any]) -> None:  # review I2, M5
+    with pytest.raises(ProviderError) as e:
+        OpenAICompatProvider.parse_response("p", "m", body, 1)
+    assert e.value.kind == ErrorKind.MALFORMED
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (404, {"error": {"code": "model_not_found"}}),
+        (413, {"error": {"message": "too large"}}),
+        (400, {"error": {"code": "tool_use_failed", "failed_generation": "x"}}),
+        (400, {"error": {"code": "model_decommissioned"}}),
+    ],
+)
+@respx.mock
+async def test_provider_side_4xx_is_unsupported(
+    cfg: LlmConfig, status: int, body: dict[str, Any]
+) -> None:  # review I6
+    respx.post(URL).mock(return_value=httpx.Response(status, json=body))
+    with pytest.raises(ProviderError) as e:
+        await provider(cfg).chat("m", REQ)
+    assert e.value.kind == ErrorKind.UNSUPPORTED
+
+
+@respx.mock
+async def test_error_body_text_never_in_exception(cfg: LlmConfig) -> None:  # review M6
+    respx.post(URL).mock(
+        return_value=httpx.Response(
+            400,
+            json={"error": {"code": "invalid_request", "failed_generation": "PRIVATE-SECRET-42"}},
+        )
+    )
+    with pytest.raises(ProviderError) as e:
+        await provider(cfg).chat("m", REQ)
+    assert e.value.kind == ErrorKind.BAD_REQUEST
+    assert "PRIVATE-SECRET-42" not in str(e.value) and "PRIVATE-SECRET-42" not in e.value.detail
+    assert "invalid_request" in e.value.detail

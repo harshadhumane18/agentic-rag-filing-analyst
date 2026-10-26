@@ -41,3 +41,7 @@ def test_private_with_only_disallowed_available_raises(cfg: LlmConfig) -> None:
 def test_unknown_role_raises_keyerror(cfg: LlmConfig) -> None:
     with pytest.raises(KeyError):
         resolve_routes(cfg, "nope", DataClass.PUBLIC, ALL)
+
+
+def test_plain_string_private_is_still_filtered(cfg: LlmConfig) -> None:  # review M4
+    assert providers(cfg, "reasoning", "private", ALL) == ["groq", "ollama"]  # type: ignore[arg-type]

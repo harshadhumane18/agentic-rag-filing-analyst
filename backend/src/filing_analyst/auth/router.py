@@ -23,7 +23,9 @@ from filing_analyst.db.tenant import tenant_session
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
-INVALID = ApiError(401, "invalid_credentials", "Email or password is incorrect.")
+
+def invalid_credentials() -> ApiError:
+    return ApiError(401, "invalid_credentials", "Email or password is incorrect.")
 
 
 class LoginIn(BaseModel):
@@ -43,15 +45,11 @@ async def login(body: LoginIn, request: Request, response: Response) -> dict[str
             )
         ).first()
     if not verify_password(row.password_hash if row else DUMMY_HASH, body.password) or row is None:
-        raise INVALID
+        raise invalid_credentials()
     user_id = UUID(str(row.user_id))
 
     async with tenant_session(sm, tenant_id=None, user_id=user_id) as s:
-        teams = (
-            await s.execute(
-                text("select tenant_id, slug, role from auth.user_teams(:u)"), {"u": user_id}
-            )
-        ).all()
+        teams = (await s.execute(text("select tenant_id, slug, role from auth.user_teams()"))).all()
     if body.team is None:
         if len(teams) != 1:
             raise ApiError(

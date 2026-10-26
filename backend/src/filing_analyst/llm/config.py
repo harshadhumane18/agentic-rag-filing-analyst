@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Frozen(BaseModel):
@@ -16,8 +16,8 @@ class ProviderConfig(_Frozen):
     base_url: str
     api_key_env: str | None
     allows_private: bool
-    timeout_s: float = 60.0
-    max_attempts: int = 2
+    timeout_s: float = Field(default=60.0, gt=0)
+    max_attempts: int = Field(default=2, ge=1)
 
 
 class RouteConfig(_Frozen):

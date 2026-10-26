@@ -27,6 +27,25 @@ def _retry_after(value: str | None) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
+# Provider-side 4xx codes that mean "this model can't serve this request" (fall back, don't retry).
+_UNSUPPORTED_CODES = frozenset(
+    {"tool_use_failed", "model_decommissioned", "model_not_found", "context_length_exceeded"}
+)
+
+
+def _error_code(resp: httpx.Response) -> str:
+    """Only the provider's error code/type, never the body text: error bodies can echo private
+    prompts or model output (e.g. Groq's failed_generation), and details reach logs."""
+    try:
+        err = resp.json().get("error")
+    except (ValueError, AttributeError):
+        return ""
+    if isinstance(err, dict):
+        code = err.get("code") or err.get("type") or err.get("status") or ""
+        return str(code)[:64]
+    return ""
+
+
 def _message_payload(m: Message) -> dict[str, Any]:
     out: dict[str, Any] = {"role": m.role}
     if m.content is not None:
@@ -104,6 +123,8 @@ class OpenAICompatProvider:
             raise ProviderError(self.name, ErrorKind.TIMEOUT, detail=type(exc).__name__) from exc
         except httpx.TransportError as exc:
             raise ProviderError(self.name, ErrorKind.CONNECTION, detail=type(exc).__name__) from exc
+        except httpx.HTTPError as exc:  # e.g. DecodingError: treat as a broken response
+            raise ProviderError(self.name, ErrorKind.MALFORMED, detail=type(exc).__name__) from exc
         latency_ms = int((time.perf_counter() - started) * 1000)
         if resp.status_code >= 400:
             raise self._http_error(resp)
@@ -117,18 +138,22 @@ class OpenAICompatProvider:
 
     def _http_error(self, resp: httpx.Response) -> ProviderError:
         status = resp.status_code
+        code = _error_code(resp)
         if status == 429:
             return ProviderError(
                 self.name,
                 ErrorKind.RATE_LIMITED,
                 status,
                 _retry_after(resp.headers.get("retry-after")),
+                detail=code,
             )
         if status >= 500:
-            return ProviderError(self.name, ErrorKind.SERVER, status)
+            return ProviderError(self.name, ErrorKind.SERVER, status, detail=code)
         if status in (401, 403):
-            return ProviderError(self.name, ErrorKind.AUTH, status)
-        return ProviderError(self.name, ErrorKind.BAD_REQUEST, status, detail=resp.text[:300])
+            return ProviderError(self.name, ErrorKind.AUTH, status, detail=code)
+        if status in (404, 413) or code in _UNSUPPORTED_CODES:
+            return ProviderError(self.name, ErrorKind.UNSUPPORTED, status, detail=code)
+        return ProviderError(self.name, ErrorKind.BAD_REQUEST, status, detail=code)
 
     @staticmethod
     def parse_response(provider: str, model: str, body: Any, latency_ms: int) -> ChatResponse:
@@ -138,21 +163,36 @@ class OpenAICompatProvider:
         choices = body.get("choices") if isinstance(body, dict) else None
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise bad("missing choices")
-        message = choices[0].get("message") or {}
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise bad("message is not an object")
+        raw_calls = message.get("tool_calls") or []
+        if not isinstance(raw_calls, list):
+            raise bad("tool_calls is not a list")
         calls: list[ToolCall] = []
-        for tc in message.get("tool_calls") or []:
-            fn = tc.get("function") or {}
+        for tc in raw_calls:
+            fn = tc.get("function") if isinstance(tc, dict) else None
+            if not isinstance(fn, dict) or not isinstance(fn.get("name"), str) or not fn["name"]:
+                raise bad("tool call is not a named function")
             args = fn.get("arguments", "{}")
             if isinstance(args, str):
                 try:
                     args = json.loads(args or "{}")
                 except json.JSONDecodeError as exc:
                     raise bad("tool arguments are not JSON") from exc
-            if not isinstance(args, dict) or not fn.get("name"):
-                raise bad("tool call is not a named function with object arguments")
+            if not isinstance(args, dict):
+                raise bad("tool arguments are not an object")
             calls.append(
                 ToolCall(id=str(tc.get("id") or fn["name"]), name=fn["name"], arguments=args)
             )
+        content = message.get("content")
+        if content is not None and not isinstance(content, str):
+            raise bad("content is not a string")
+        if not content and not calls:
+            raise bad("empty response: no content and no tool calls")
+        finish = choices[0].get("finish_reason")
+        if finish is not None and not isinstance(finish, str):
+            raise bad("finish_reason is not a string")
         raw_usage = body.get("usage")
         usage = None
         if (
@@ -165,9 +205,9 @@ class OpenAICompatProvider:
                 output_tokens=raw_usage["completion_tokens"],
             )
         return ChatResponse(
-            content=message.get("content"),
+            content=content,
             tool_calls=calls,
-            finish_reason=choices[0].get("finish_reason"),
+            finish_reason=finish,
             usage=usage,
             provider=provider,
             model=model,

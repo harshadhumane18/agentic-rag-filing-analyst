@@ -18,11 +18,14 @@
    | Function | Why it exists |
    |---|---|
    | `login_lookup(email)` | Password check |
-   | `user_teams(user_id)` | Team picker after a successful password check |
+   | `user_teams()` | Team picker after a successful password check. Reads the user from the transaction context (`app.user_id`) and takes no argument |
    | `resolve_session(token_hash)` | Cookie → principal; ignores expired sessions |
-   | `resolve_api_key(key_hash)` | Bearer key → team; ignores revoked keys |
+   | `resolve_api_key(key_hash)` | Bearer key → team. Ignores revoked keys, and keys whose creator has left the team |
 
-6. **Minimal grants.** `fa_app` can read `tenants`, `users` and `memberships`, but can't write them. It can insert and delete its team's `sessions`, insert `api_keys`, and update only `api_keys.revoked_at` and `last_used_at`.
+6. **Minimal grants.** `fa_app` can read `tenants`, `users` and `memberships`, but can't write them.
+   - On `users`, only `id`, `email`, `display_name` and `created_at` are readable. **Password hashes are not.**
+   - `memberships` rows are visible only for the session's team, even for users in several teams.
+   - The API container gets **no owner or superuser credentials**. Postgres listens on `127.0.0.1` only. It can insert and delete its team's `sessions`, insert `api_keys`, and update only `api_keys.revoked_at` and `last_used_at`.
 7. **Sessions** are server-side and revocable. The cookie holds a random token; the database stores only its SHA-256. The cookie is `HttpOnly; SameSite=Lax` (plus `Secure` outside local http). SameSite=Lax blocks cross-site form posts carrying the cookie, which covers CSRF for our JSON API.
 
 ## Consequences

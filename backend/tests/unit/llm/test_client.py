@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -262,3 +263,78 @@ async def test_spans_have_genai_attributes_and_no_content(make_client: Any) -> N
     assert (a["gen_ai.usage.input_tokens"], a["gen_ai.usage.output_tokens"]) == (5, 1)
     assert (a["fa.data_class"], a["fa.role"], a["fa.cache_hit"]) == ("public", "reasoning", False)
     assert not any(SECRET_PROMPT in str(v) or "the answer" in str(v) for v in a.values())
+
+
+class BoomCache(FakeCache):
+    def __init__(self, fail_get: bool, fail_put: bool) -> None:
+        super().__init__()
+        self.fail_get, self.fail_put = fail_get, fail_put
+
+    async def get(self, key: str) -> ChatResponse | None:
+        if self.fail_get:
+            raise RuntimeError("cache db down")
+        return await super().get(key)
+
+    async def put(self, key: str, resp: ChatResponse) -> None:
+        if self.fail_put:
+            raise RuntimeError("cache db down")
+        await super().put(key, resp)
+
+
+@pytest.mark.parametrize(("fail_get", "fail_put"), [(True, False), (False, True)])
+@respx.mock
+async def test_cache_failures_never_break_chat(
+    cfg: LlmConfig, fail_get: bool, fail_put: bool
+) -> None:  # review I3
+    providers = {"groq": OpenAICompatProvider(cfg.providers["groq"], "k")}
+    client = LlmClient(
+        cfg,
+        providers,
+        cache=BoomCache(fail_get, fail_put),
+        recorder=None,
+        max_retry_wait_s=5,
+        cache_enabled=True,
+    )
+    respx.post(GROQ).mock(return_value=ok())
+    assert (await chat(client)).content == "hi"
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("unexpected"), asyncio.CancelledError()])
+async def test_breaker_trial_released_when_call_ends_unexpectedly(
+    cfg: LlmConfig, exc: BaseException
+) -> None:  # review I1
+    now = [0.0]
+    groq = OpenAICompatProvider(cfg.providers["groq"], "k")
+    client = LlmClient(
+        cfg,
+        {"groq": groq},
+        cache=None,
+        recorder=None,
+        max_retry_wait_s=5,
+        cache_enabled=False,
+        sleep=Sleeps(),
+        clock=lambda: now[0],
+    )
+    breaker = client._breakers["groq"]
+    for _ in range(5):
+        breaker.record_failure()
+    now[0] = 61.0  # half-open: next call is the single trial
+
+    async def explode(model: str, req: ChatRequest) -> ChatResponse:
+        raise exc
+
+    groq.chat = explode  # type: ignore[method-assign]
+    with pytest.raises(type(exc)):
+        await chat(client)
+    now[0] = 200.0
+    assert breaker.allow(), "trial must be released so the provider can recover"
+
+
+@pytest.mark.parametrize("status", [404, 413])
+@respx.mock
+async def test_unsupported_falls_back(make_client: Any, status: int) -> None:  # review I6
+    client, *_ = make_client()
+    groq = respx.post(GROQ).mock(return_value=httpx.Response(status, json={"error": {}}))
+    respx.post(GEMINI).mock(return_value=ok())
+    assert (await chat(client)).provider == "gemini"
+    assert groq.call_count == 1

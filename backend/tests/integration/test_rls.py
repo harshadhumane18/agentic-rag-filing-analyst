@@ -100,11 +100,7 @@ async def test_definer_functions_expose_minimum(
                 text("select * from auth.login_lookup(:e)"), {"e": a.admin_email.upper()}
             )
         ).all()
-        teams = (
-            await s.execute(text("select * from auth.user_teams(:u)"), {"u": a.admin_id})
-        ).all()
     assert len(rows) == 1 and set(rows[0]._fields) == {"user_id", "password_hash"}
-    assert [(t.tenant_id, t.role) for t in teams] == [(a.tenant_id, "admin")]
 
 
 async def test_resolve_session_ignores_expired(
@@ -152,3 +148,47 @@ async def test_every_table_has_forced_rls_except_allowlist(owner_engine) -> None
         if r.relname not in RLS_EXEMPT and not (r.relrowsecurity and r.relforcerowsecurity)
     ]
     assert missing == []
+
+
+async def test_two_team_user_sees_only_session_team_memberships(
+    app_sessionmaker: SM,
+    owner_engine,  # type: ignore[no-untyped-def]
+    two_tenants: Worlds,
+) -> None:  # review M1
+    from tests.factories import add_member
+
+    a, b = two_tenants
+    await add_member(owner_engine, a.admin_id, b.tenant_id, "analyst")  # A's admin also in team B
+    async with tenant_session(app_sessionmaker, tenant_id=a.tenant_id, user_id=a.admin_id) as s:
+        tenants = {
+            UUID(str(t))
+            for t in (await s.execute(text("select tenant_id from memberships"))).scalars()
+        }
+    assert tenants == {a.tenant_id}
+
+
+async def test_app_role_cannot_read_password_hashes(
+    app_sessionmaker: SM, two_tenants: Worlds
+) -> None:  # review M2
+    a, _ = two_tenants
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with tenant_session(app_sessionmaker, tenant_id=a.tenant_id, user_id=a.admin_id) as s:
+            await s.execute(text("select password_hash from users"))
+
+
+async def test_user_teams_uses_context_not_argument(
+    app_sessionmaker: SM, two_tenants: Worlds
+) -> None:  # review M3
+    a, b = two_tenants
+    async with tenant_session(app_sessionmaker, tenant_id=None, user_id=a.admin_id) as s:
+        mine = (await s.execute(text("select tenant_id from auth.user_teams()"))).scalars().all()
+    async with tenant_session(app_sessionmaker, tenant_id=None, user_id=None) as s:
+        nobody = (await s.execute(text("select tenant_id from auth.user_teams()"))).scalars().all()
+    assert [UUID(str(t)) for t in mine] == [a.tenant_id] and nobody == []
+
+
+async def test_deleting_key_creator_user_succeeds(owner_engine, two_tenants: Worlds) -> None:  # type: ignore[no-untyped-def]  # review I4
+    a, _ = two_tenants
+    await add_api_key(owner_engine, a.tenant_id, a.admin_id)
+    async with owner_engine.begin() as c:
+        await c.execute(text("delete from users where id = :u"), {"u": a.admin_id})

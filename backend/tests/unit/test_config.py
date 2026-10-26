@@ -28,3 +28,13 @@ def test_settings_missing_db_url_fails(required_env: None, monkeypatch: pytest.M
     monkeypatch.delenv("FA_DB_APP_URL")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_api_settings_do_not_require_owner_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # review I5
+    monkeypatch.delenv("FA_DB_OWNER_URL", raising=False)
+    monkeypatch.delenv("FA_APP_DB_PASSWORD", raising=False)
+    monkeypatch.setenv("FA_DB_APP_URL", REQUIRED["FA_DB_APP_URL"])
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.db_owner_url is None and s.app_db_password is None

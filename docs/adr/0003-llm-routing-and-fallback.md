@@ -22,13 +22,19 @@
    |---|---|
    | `RATE_LIMITED`, `SERVER`, `TIMEOUT`, `CONNECTION`, `MALFORMED` | Retry the same provider with jittered backoff, up to `max_attempts`, then fall back to the next provider |
    | `AUTH` | Fall back immediately, without retrying |
-   | `BAD_REQUEST` | Raise. It's our bug, and another provider won't fix it |
+   | `UNSUPPORTED` (404, 413, or codes such as `tool_use_failed`, `model_decommissioned`, `model_not_found`, `context_length_exceeded`) | This provider or model can't serve the request: fall back immediately, without retrying |
+   | `BAD_REQUEST` (any other 4xx) | Raise. It's our bug, and another provider won't fix it |
    | `Retry-After` longer than `FA_LLM_MAX_RETRY_WAIT_S` | Skip straight to the next provider instead of sleeping |
 
 4. **A circuit breaker per provider**: it opens after 5 consecutive failures, cools down for 60s, then allows one trial call.
    - **Limitation:** the breaker is in-process, so each API or worker process learns separately. That's acceptable at this scale and noted for Project 2's gateway.
 5. **Cache only `PUBLIC` responses**, keyed on provider, model and the full request. Private requests are never cached.
-6. **Accounting:** each attempt is recorded in `llm_calls` with tokens, latency and an **as-if-paid** cost from a price table. No prompt or response content is stored there or in trace spans.
+6. **Failure isolation:**
+   - Malformed or unexpected response shapes (including empty answers) become a retryable `MALFORMED` error, never a crash, and are never cached.
+   - Cache and accounting outages are logged and ignored.
+   - Any unexpected exception or cancellation still releases the breaker's half-open trial.
+   - Error details keep only the provider's error **code**, never the body text, because bodies can echo private prompts or model output.
+7. **Accounting:** each attempt is recorded in `llm_calls` with tokens, latency and an **as-if-paid** cost from a price table. No prompt or response content is stored there or in trace spans.
 
 ## Groq's data handling (checked 2026-10-26)
 - **Retention:** Groq's ["Your Data" docs](https://console.groq.com/docs/your-data) say inference inputs and outputs are **not retained by default**, apart from batch, fine-tuning and abuse-investigation cases. **Zero Data Retention** can be enabled in Data Controls.

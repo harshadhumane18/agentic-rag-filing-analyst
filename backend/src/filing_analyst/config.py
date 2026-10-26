@@ -13,10 +13,12 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "prod"] = "dev"
 
-    # SQLAlchemy URLs (postgresql+psycopg://...). Owner runs migrations; app is RLS-bound.
-    db_owner_url: SecretStr
+    # SQLAlchemy URL (postgresql+psycopg://...) for the RLS-bound fa_app role. The API needs
+    # only this. Owner credentials are for migrations/seed (read from env there); the API
+    # container is started without them (ADR-0002).
     db_app_url: SecretStr
-    app_db_password: SecretStr
+    db_owner_url: SecretStr | None = None
+    app_db_password: SecretStr | None = None
 
     session_ttl_hours: int = 12
     cookie_secure: bool = True
