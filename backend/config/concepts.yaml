@@ -1,0 +1,14 @@
+# Canonical metric -> ordered XBRL concepts. The first concept with data for the requested
+# period wins (companies tag the same idea differently, e.g. revenue).
+revenue: [RevenueFromContractWithCustomerExcludingAssessedTax, Revenues, SalesRevenueNet, RevenuesNetOfInterestExpense]
+net_income: [NetIncomeLoss, ProfitLoss]
+operating_income: [OperatingIncomeLoss]
+gross_profit: [GrossProfit]
+eps_diluted: [EarningsPerShareDiluted]
+total_assets: [Assets]
+total_liabilities: [Liabilities]
+stockholders_equity: [StockholdersEquity]
+operating_cash_flow: [NetCashProvidedByUsedInOperatingActivities]
+capex: [PaymentsToAcquirePropertyPlantAndEquipment]
+net_interest_income: [InterestIncomeExpenseNet, InterestIncomeExpenseAfterProvisionForLoanLoss]
+shares_outstanding: [EntityCommonStockSharesOutstanding]

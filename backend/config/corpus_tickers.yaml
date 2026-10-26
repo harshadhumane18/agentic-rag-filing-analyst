@@ -1,0 +1,7 @@
+# Source of truth for WHICH companies are in the corpus. CIKs, names and fiscal-year ends are
+# never typed by hand: `python -m filing_analyst.scripts.ingest validate-manifest --write`
+# resolves them from SEC and writes config/corpus.yaml.
+big_tech: [AAPL, MSFT, NVDA, GOOGL, AMZN, META, ORCL, CSCO]
+banks: [JPM, BAC, C, WFC, GS, MS, USB, PNC]
+retail: [WMT, COST, TGT, HD, LOW, TJX, DG, KR]
+energy: [XOM, CVX, COP, SLB, EOG, OXY, PSX, MPC]
