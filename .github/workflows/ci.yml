@@ -28,7 +28,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/fastembed
-          key: fastembed-bge-small-en-v1.5
+          key: fastembed-bge-small-en-v1.5-rerankers-v1
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
