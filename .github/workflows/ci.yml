@@ -25,6 +25,10 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --frozen
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-bge-small-en-v1.5
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
