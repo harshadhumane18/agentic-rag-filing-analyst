@@ -1,0 +1,30 @@
+import pytest
+from pydantic import ValidationError
+
+from filing_analyst.config import Settings
+
+REQUIRED = {
+    "FA_DB_OWNER_URL": "postgresql+psycopg://o:p@h/db",
+    "FA_DB_APP_URL": "postgresql+psycopg://fa_app:x@h/db",
+    "FA_APP_DB_PASSWORD": "x",
+}
+
+
+@pytest.fixture
+def required_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for k, v in REQUIRED.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_settings_load_from_env(required_env: None) -> None:
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.session_ttl_hours == 12 and s.cookie_secure is True
+    assert s.llm_max_retry_wait_s == 5.0 and s.env == "dev"
+    assert s.db_app_url.get_secret_value() == REQUIRED["FA_DB_APP_URL"]
+    assert "x@h" not in repr(s)
+
+
+def test_settings_missing_db_url_fails(required_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FA_DB_APP_URL")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # type: ignore[call-arg]
