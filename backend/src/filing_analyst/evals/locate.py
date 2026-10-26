@@ -1,0 +1,85 @@
+"""Resolve stable gold-evidence locators to chunk ids for a given chunking strategy."""
+
+import re
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from filing_analyst.db.tenant import tenant_session
+from filing_analyst.evals.golden import FactLocator, NoteLocator, Question, SectionLocator
+
+_WS = re.compile(r"\s+")
+
+SECTION_CHUNKS = text(
+    "select c.id, c.text from chunks c join documents d on d.id = c.document_id "
+    "where d.filing_accession = :a and c.strategy = :s and c.section_key = :k"
+)
+FACT_ROW = text(
+    "select value, accession from xbrl_facts where cik = :c and concept = :k and fiscal_year = :fy "
+    "and fiscal_period = :fp order by filed desc limit 1"
+)
+FACT_TABLE_CHUNKS = text(
+    "select c.id, c.text, t.scale from chunks c join documents d on d.id = c.document_id "
+    "join filing_tables t on t.id = c.table_id where d.filing_accession = :a and c.strategy = :s"
+)
+NOTE_CHUNKS = text(
+    "select c.id from chunks c join documents d on d.id = c.document_id "
+    "join notes n on n.id = d.note_id join tenants t on t.id = n.tenant_id "
+    "where t.slug = :team and n.title = :title and c.strategy = :s"
+)
+
+
+def _norm(s: str) -> str:
+    return _WS.sub(" ", s).strip()
+
+
+def _formats(value: Decimal, scale: int) -> set[str]:
+    v = value / Decimal(scale)
+    return {f"{v:,.0f}", f"{v:,.1f}", f"{v:,.2f}"}
+
+
+async def _section(s: AsyncSession, loc: SectionLocator, strategy: str) -> set[UUID]:
+    rows = (
+        await s.execute(SECTION_CHUNKS, {"a": loc.accession, "s": strategy, "k": loc.section_key})
+    ).all()
+    quote = _norm(loc.quote) if loc.quote else None
+    return {UUID(str(r.id)) for r in rows if quote is None or quote in _norm(r.text)}
+
+
+async def _fact(s: AsyncSession, loc: FactLocator, strategy: str) -> set[UUID]:
+    fact = (
+        await s.execute(
+            FACT_ROW,
+            {"c": loc.cik, "k": loc.concept, "fy": loc.fiscal_year, "fp": loc.fiscal_period},
+        )
+    ).first()
+    if fact is None:
+        return set()
+    rows = (await s.execute(FACT_TABLE_CHUNKS, {"a": fact.accession, "s": strategy})).all()
+    return {
+        UUID(str(r.id))
+        for r in rows
+        if any(f in r.text for f in _formats(Decimal(fact.value), int(r.scale)))
+    }
+
+
+async def gold_chunk_ids(
+    sm: async_sessionmaker[AsyncSession], q: Question, strategy: str, tenant_id: UUID | None
+) -> set[UUID]:
+    out: set[UUID] = set()
+    async with tenant_session(sm, tenant_id=tenant_id, user_id=None) as s:
+        for loc in q.evidence:
+            if isinstance(loc, SectionLocator):
+                out |= await _section(s, loc, strategy)
+            elif isinstance(loc, FactLocator):
+                out |= await _fact(s, loc, strategy)
+            elif isinstance(loc, NoteLocator):
+                rows = (
+                    await s.execute(
+                        NOTE_CHUNKS, {"team": loc.team, "title": loc.note_title, "s": strategy}
+                    )
+                ).all()
+                out |= {UUID(str(r.id)) for r in rows}
+    return out
