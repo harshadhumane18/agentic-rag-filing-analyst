@@ -1,78 +1,11 @@
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
-from uuid import UUID
-
 import httpx
-import pytest
-from fastapi import Depends, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from filing_analyst.api.app import create_app
-from filing_analyst.auth.passwords import hash_password
-from filing_analyst.auth.principal import (
-    Principal,
-    Role,
-    get_principal,
-    principal_session,
-    require_role,
-)
 from tests.conftest import DbUrls
-from tests.factories import add_member, make_tenant, make_user
-from tests.helpers import client_for, test_settings
-
-LOGIN = "/api/v1/auth/login"
-PW = "s3cret-pass"
-
-
-@dataclass(frozen=True)
-class SeedUser:
-    email: str
-    password: str
-    user_id: UUID
-
-
-def build_app(db: DbUrls, **overrides: object):  # type: ignore[no-untyped-def]
-    app = create_app(test_settings(**{"db_app_url": db.app, "cookie_secure": False, **overrides}))
-
-    @app.get("/probe/tenants")
-    async def probe_tenants(request: Request, p: Principal = Depends(get_principal)) -> list[str]:
-        async with principal_session(request, p) as s:
-            return sorted(
-                str(x) for x in (await s.execute(text("select slug from tenants"))).scalars()
-            )
-
-    @app.get("/probe/admin")
-    async def probe_admin(p: Principal = Depends(require_role(Role.ADMIN))) -> dict[str, str]:
-        return {"ok": "yes"}
-
-    return app
-
-
-@pytest.fixture
-async def api(migrated_db: DbUrls) -> AsyncIterator[httpx.AsyncClient]:
-    async with client_for(build_app(migrated_db)) as c:
-        yield c
-
-
-async def _user(owner_engine: AsyncEngine, email: str, teams: list[tuple[str, str]]) -> SeedUser:
-    uid = await make_user(owner_engine, email, hash_password(PW))
-    for slug, role in teams:
-        tid = await make_tenant(owner_engine, slug)
-        await add_member(owner_engine, uid, tid, role)
-    return SeedUser(email, PW, uid)
-
-
-@pytest.fixture
-async def single(owner_engine: AsyncEngine) -> SeedUser:
-    return await _user(owner_engine, "ada@northwind.test", [("northwind", "admin")])
-
-
-@pytest.fixture
-async def multi(owner_engine: AsyncEngine) -> SeedUser:
-    return await _user(
-        owner_engine, "mo@multi.test", [("northwind", "analyst"), ("contoso", "analyst")]
-    )
+from tests.factories import make_tenant
+from tests.helpers import client_for
+from tests.integration.conftest import LOGIN, SeedUser, build_app
 
 
 async def test_login_success_sets_hardened_cookie(api: httpx.AsyncClient, single: SeedUser) -> None:

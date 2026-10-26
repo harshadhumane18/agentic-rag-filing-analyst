@@ -44,11 +44,34 @@ async def resolve_session_token(request: Request, token: str) -> Principal | Non
     return Principal(UUID(str(row.user_id)), UUID(str(row.tenant_id)), Role(row.role), "session")
 
 
+async def resolve_api_key(request: Request, key: str) -> Principal | None:
+    """API keys act as an analyst of their team (never admin), on behalf of their creator."""
+    async with tenant_session(request.app.state.sessionmaker, tenant_id=None, user_id=None) as s:
+        row = (
+            await s.execute(
+                text("select api_key_id, tenant_id, created_by from auth.resolve_api_key(:h)"),
+                {"h": token_hash(key)},
+            )
+        ).first()
+    if row is None:
+        return None
+    principal = Principal(
+        UUID(str(row.created_by)), UUID(str(row.tenant_id)), Role.ANALYST, "api_key"
+    )
+    async with principal_session(request, principal) as s:
+        await s.execute(
+            text("update api_keys set last_used_at = now() where id = :id"), {"id": row.api_key_id}
+        )
+    return principal
+
+
 async def get_principal(request: Request) -> Principal:
     token = request.cookies.get(SESSION_COOKIE)
-    if token:
-        principal = await resolve_session_token(request, token)
-        if principal is not None:
+    if token and (principal := await resolve_session_token(request, token)) is not None:
+        return principal
+    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and credential.startswith("fa_"):
+        if (principal := await resolve_api_key(request, credential.strip())) is not None:
             return principal
     raise ApiError(401, "not_authenticated", "Authentication required.")
 

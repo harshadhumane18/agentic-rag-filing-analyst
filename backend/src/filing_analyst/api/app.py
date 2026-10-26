@@ -10,6 +10,7 @@ from opentelemetry.sdk.trace.export import SpanExporter
 from filing_analyst.api import health
 from filing_analyst.api.errors import install_error_handlers
 from filing_analyst.api.middleware import RequestIdMiddleware
+from filing_analyst.auth import api_keys_router
 from filing_analyst.auth import router as auth_router
 from filing_analyst.config import Settings, get_settings
 from filing_analyst.db.engine import make_engine, make_sessionmaker
@@ -38,5 +39,6 @@ def create_app(
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health.router)
     app.include_router(auth_router.router)
+    app.include_router(api_keys_router.router)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
     return app
