@@ -16,6 +16,7 @@ from filing_analyst.config import Settings, get_settings
 from filing_analyst.db.engine import make_engine, make_sessionmaker
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
+from filing_analyst.notes import router as notes_router
 from filing_analyst.telemetry import setup_telemetry
 
 
@@ -45,5 +46,6 @@ def create_app(
     app.include_router(health.router)
     app.include_router(auth_router.router)
     app.include_router(api_keys_router.router)
+    app.include_router(notes_router.router)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
     return app

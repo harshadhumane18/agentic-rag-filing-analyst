@@ -35,6 +35,9 @@ services:
       FA_WORKER_DB_PASSWORD: ""
       FA_DB_WORKER_URL: ""
       POSTGRES_PASSWORD: ""
+      FA_DATA_DIR: /data
+    volumes:
+      - app-data:/data  # note uploads are handed to the worker through this volume
     depends_on:
       migrate:
         condition: service_completed_successfully
