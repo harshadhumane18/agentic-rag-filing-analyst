@@ -35,6 +35,12 @@ UPSERT_COMPANY = text(
     "ticker = excluded.ticker, name = excluded.name, sector = excluded.sector, "
     "fiscal_year_end = excluded.fiscal_year_end"
 )
+DROP_STALE_TICKER = text(
+    "delete from companies c where c.ticker = :ticker and c.cik <> :cik "
+    "and not exists (select 1 from filings f where f.cik = c.cik) "
+    "and not exists (select 1 from xbrl_facts x where x.cik = c.cik) "
+    "and not exists (select 1 from notes n where n.company_cik = c.cik)"
+)
 UPSERT_FILING = text(
     "insert into filings (accession, cik, form, filing_date, report_date, fiscal_year, "
     "fiscal_period, primary_document, is_amendment, source_url, content_hash, parser_version) "
@@ -65,6 +71,9 @@ def _strategies(deps: Deps, payload: dict[str, Any]) -> list[str]:
 
 
 async def _upsert_company(s: AsyncSession, c: Company) -> None:
+    # A ticker can move to a new filer (XOM → a new holdco CIK). Drop the stale row if nothing
+    # references it yet, so the unique ticker can follow the manifest.
+    await s.execute(DROP_STALE_TICKER, {"ticker": c.ticker, "cik": c.cik})
     await s.execute(
         UPSERT_COMPANY,
         {

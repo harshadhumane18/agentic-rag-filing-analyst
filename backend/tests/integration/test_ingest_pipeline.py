@@ -249,3 +249,30 @@ async def test_ingest_company_scope_uses_offset_and_flags_missing_10k(
         await ingest_company(
             d2, ctx("ingest_company", {"cik": gap.cik, "fiscal_years": [2022, 2023]})
         )
+
+
+async def test_company_upsert_handles_ticker_moving_to_new_cik(
+    deps: Deps, worker_sessionmaker: SM
+) -> None:
+    from filing_analyst.corpus.manifest import Company
+    from filing_analyst.db.tenant import tenant_session
+    from filing_analyst.ingest.pipeline import _upsert_company
+
+    old = Company(
+        ticker="XOM",
+        cik="0002115436",
+        name="ExxonMobil Holdings",
+        sector="energy",
+        fiscal_year_end="1231",
+    )
+    new = old.model_copy(update={"cik": "0000034088", "name": "EXXON MOBIL CORP"})
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        await _upsert_company(s, old)
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        await _upsert_company(s, new)
+    assert [
+        tuple(r)
+        for r in await q(
+            worker_sessionmaker, "select cik, ticker from companies where ticker='XOM'"
+        )
+    ] == [("0000034088", "XOM")]
