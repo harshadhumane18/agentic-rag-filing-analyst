@@ -71,3 +71,12 @@ async def app_engine(migrated_db: DbUrls) -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session")
 def app_sessionmaker(app_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return make_sessionmaker(app_engine)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--record",
+        action="store_true",
+        default=False,
+        help="live contract tests: write raw provider responses to tests/fixtures/llm",
+    )
