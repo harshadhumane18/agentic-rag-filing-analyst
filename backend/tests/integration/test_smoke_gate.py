@@ -114,7 +114,18 @@ async def test_smoke_gate(
                 text("select status, summary from eval_runs where id = :r"), {"r": run_id}
             )
         ).one()
-    assert row.status == "done", "run paused (provider unavailable): re-record later"
+    if row.status != "done":
+        async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+            why = (
+                await s.execute(
+                    text(
+                        "select question_id, output from eval_results "
+                        "where run_id = :r and status = 'provider_unavailable'"
+                    ),
+                    {"r": run_id},
+                )
+            ).all()
+        pytest.fail(f"run paused (provider unavailable), re-record later: {why}")
 
     if record:
         PINS.write_text(json.dumps({r: p.model_dump() for r, p in pins.items()}, indent=1) + "\n")
