@@ -143,7 +143,7 @@ class Calibration:
     disagreements: list[str]
 
 
-def _kappa(a: list[bool], b: list[bool]) -> float:
+def kappa(a: list[bool], b: list[bool]) -> float:
     n = len(a)
     po = sum(x == y for x, y in zip(a, b, strict=True)) / n
     pa, pb = sum(a) / n, sum(b) / n
@@ -164,7 +164,7 @@ def calibrate(
     disagree = [i for i in pairs if primary[i].correct != secondary[i].correct]
     return Calibration(
         agreement=agreement,
-        kappa=_kappa(judged, truth) if ids else 0.0,
+        kappa=kappa(judged, truth) if ids else 0.0,
         n=len(ids),
         inter_agreement=(1 - len(disagree) / len(pairs)) if pairs else None,
         inter_n=len(pairs),

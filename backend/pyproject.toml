@@ -51,7 +51,7 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "filing_analyst.auth.principal.require_role"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "filing_analyst.auth.principal.require_role"]
 
 [tool.ruff.lint.per-file-ignores]
 # one-shot CLI tools: blocking file IO inside asyncio.run is fine (no event loop to starve)
