@@ -6,7 +6,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   generate-narrative                      draft, filter and freeze narrative questions (Groq)
   generate-smoke                          write the smoke set's numeric (AAPL FY2024) and
                                           narrative (fixture filings, Groq) questions
-  run --tier T [--pipeline naive|hybrid] [--retrieval-config PATH] [--run-id ID] [--max N]
+  run --tier T [--pipeline naive|hybrid|agent] [--retrieval-config PATH] [--run-id ID] [--max N]
       [--pin ROLE=PROVIDER/MODEL ...]     (pins override the auto-chosen model per role)
                                           run or resume an eval
   report --run-id ID                      print the markdown report for a run
@@ -236,6 +236,11 @@ async def run(
                 llm,
             )
             pipeline = HybridPipeline(retriever, llm, data_class_for)
+        elif pipeline_name == "agent":
+            from filing_analyst.agent.factory import build_agent_deps
+            from filing_analyst.evals.agent_pipeline import AgentPipeline
+
+            pipeline = AgentPipeline(build_agent_deps(s, sm_app, llm, sec=None))
         else:
             sys.exit(f"unknown pipeline {pipeline_name}")
         deps = RunDeps(
@@ -390,7 +395,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-smoke")
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
-    r.add_argument("--pipeline", choices=["naive", "hybrid"], default="naive")
+    r.add_argument("--pipeline", choices=["naive", "hybrid", "agent"], default="naive")
     r.add_argument("--retrieval-config", type=Path, help="retrieval YAML (hybrid only)")
     r.add_argument("--pin", action="append", help="ROLE=PROVIDER/MODEL (repeatable)")
     r.add_argument("--run-id")
