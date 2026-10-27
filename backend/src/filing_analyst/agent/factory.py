@@ -14,6 +14,7 @@ from filing_analyst.config import Settings
 from filing_analyst.corpus.manifest import load_concepts, load_corpus
 from filing_analyst.ingest.embed import get_embedder
 from filing_analyst.llm.protocols import ChatClient
+from filing_analyst.memory.store import MemoryStore
 from filing_analyst.retrieval.rerank import CrossEncoderReranker, IdentityReranker, Reranker
 from filing_analyst.retrieval.retriever import Retriever
 from filing_analyst.retrieval.rewrite import load_synonyms
@@ -37,9 +38,10 @@ def build_agent_deps(
         else IdentityReranker()
     )
     companies = load_corpus(CONFIG / "corpus.yaml").companies
+    embedder = get_embedder(settings)
     retriever = Retriever(
         sm_app,
-        get_embedder(settings),
+        embedder,
         reranker,
         companies,
         load_synonyms(CONFIG / "synonyms.yaml"),
@@ -56,6 +58,7 @@ def build_agent_deps(
         coverage=Coverage(sm_app, sec),
         registry=default_registry(),
         companies=companies,
+        memories=MemoryStore(sm_app, embedder),
         budgets=Budgets(
             settings.agent_max_steps, settings.agent_max_tokens, settings.agent_max_seconds
         ),

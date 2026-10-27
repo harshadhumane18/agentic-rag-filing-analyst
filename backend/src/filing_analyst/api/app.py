@@ -23,6 +23,7 @@ from filing_analyst.jobs import router as jobs_router
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
 from filing_analyst.mcp_server import ApiKeyAuth, build_mcp
+from filing_analyst.memory import router as memory_router
 from filing_analyst.notes import router as notes_router
 from filing_analyst.notifications import router as notifications_router
 from filing_analyst.teams import router as teams_router
@@ -69,6 +70,7 @@ def create_app(
     app.include_router(teams_router.router)
     app.include_router(notifications_router.router)
     app.include_router(review_router.router)
+    app.include_router(memory_router.router)
     mcp = build_mcp(app)
     app.state.mcp = mcp
     mcp_http = mcp.streamable_http_app(

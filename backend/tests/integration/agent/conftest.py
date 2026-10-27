@@ -11,6 +11,7 @@ from filing_analyst.agent.coverage import Coverage
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.tools import default_registry
 from filing_analyst.corpus.manifest import load_concepts, load_corpus
+from filing_analyst.memory.store import MemoryStore
 from filing_analyst.retrieval.rerank import IdentityReranker
 from filing_analyst.retrieval.retriever import Retriever
 from filing_analyst.retrieval.rewrite import load_synonyms
@@ -71,5 +72,6 @@ async def agent_deps(
         coverage=Coverage(app_sessionmaker, FakeSec()),
         registry=default_registry(),
         companies=corpus.companies,
+        memories=MemoryStore(app_sessionmaker, HashEmbedder()),
     )
     await calc.aclose()

@@ -16,6 +16,7 @@ from filing_analyst.xbrl.facts import FinancialFacts
 if TYPE_CHECKING:
     from filing_analyst.agent.coverage import Coverage
     from filing_analyst.agent.tools.registry import Registry
+    from filing_analyst.memory.store import MemoryStore
 
 
 @dataclass(frozen=True)
@@ -31,3 +32,4 @@ class AgentDeps:
     budgets: Budgets = Budgets()
     chat_kwargs: dict[str, Any] = field(default_factory=dict)  # eval pins
     companies: list[Company] = field(default_factory=list)  # the corpus, for the scope guard
+    memories: "MemoryStore | None" = None  # long-term memory (None: disabled)

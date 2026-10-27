@@ -76,11 +76,15 @@ def _mentions_company(text: str, companies: Iterable[Company]) -> bool:
     return False
 
 
+def is_injection(text: str) -> bool:
+    return bool(_SCANNER.scan(text)) or any(p.search(text) for p in _JAILBREAK)
+
+
 def check_input(text: str, companies: Iterable[Company]) -> GuardResult:
     t = text.strip()
     if not t or len(t) > MAX_CHARS:
         return GuardResult(False, "invalid_input")
-    if _SCANNER.scan(t) or any(p.search(t) for p in _JAILBREAK):
+    if is_injection(t):
         return GuardResult(False, "prompt_injection")
     if _ADVICE.search(t):
         return GuardResult(False, "advice")
