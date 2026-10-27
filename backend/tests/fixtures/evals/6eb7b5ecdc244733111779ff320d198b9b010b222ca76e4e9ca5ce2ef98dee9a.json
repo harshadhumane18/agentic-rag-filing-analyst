@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"Apple Inc.'s diluted earnings per share for fiscal 2024 was $6.08 per share.\",\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"Diluted earnings per share for 2024 was $6.08\",\"kind\":\"numeric\",\"citations\":[8]}]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2637,
+  "output_tokens": 98
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 6010,
+ "cached": false
+}

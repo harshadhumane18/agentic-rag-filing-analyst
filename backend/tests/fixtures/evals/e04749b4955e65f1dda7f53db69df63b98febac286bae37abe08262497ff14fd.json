@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"The filing explains that new or changed international trade restrictions could raise the cost of Apple’s products and the components and raw materials used to make them.  To comply, Apple might have to change suppliers, restructure business relationships, alter operations, or even stop offering affected products, services, or third‑party apps.  Implementing such changes can be expensive, time‑consuming and disruptive to its supply‑chain operations.\",\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"New or changed international trade restrictions could increase product and component costs and require changes to suppliers, business relationships, operations, or discontinuation of affected offerings, which can be expensive, time‑consuming and disruptive to supply‑chain operations.\",\"kind\":\"textual\",\"citations\":[2]}]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2527,
+  "output_tokens": 196
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 3978,
+ "cached": false
+}

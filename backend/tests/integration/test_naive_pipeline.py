@@ -170,3 +170,56 @@ async def test_gold_chunks_for_section_quote(mini_corpus: None, worker_sessionma
     assert gold < whole and len(whole) > 10
     assert isinstance(next(iter(gold)), UUID)
     _ = uuid4
+
+
+async def test_gold_chunks_for_facts_use_ingested_filings_and_per_share_scale(
+    mini_corpus: None, worker_sessionmaker: SM
+) -> None:
+    from filing_analyst.evals.golden import FactLocator
+    from filing_analyst.xbrl.facts import parse_companyfacts, upsert_facts
+    from tests.fixtures_util import load_json
+    from tests.unit.test_review_fixes_fiscal import AAPL
+
+    rows = parse_companyfacts(load_json("companyfacts_aapl.json"), AAPL).rows
+    await upsert_facts(worker_sessionmaker, rows)
+    revenue = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        # A later 10-K (outside the corpus) re-reports FY2024 revenue as a comparative.
+        await s.execute(
+            text(
+                "insert into xbrl_facts (cik, taxonomy, concept, unit, value, period_start, "
+                "period_end, duration_days, fiscal_year, fiscal_period, form, accession, filed) "
+                "select cik, taxonomy, concept, unit, value, period_start, period_end, "
+                "duration_days, fiscal_year, fiscal_period, form, '0000320193-99-000001', "
+                "'2099-01-01' from xbrl_facts where concept = :k and fiscal_year = 2024 "
+                "and fiscal_period = 'FY' and period_start is not null limit 1"
+            ),
+            {"k": revenue},
+        )
+
+    async def gold(concept: str) -> list[str]:
+        q = Question.model_validate(
+            {
+                "id": "lookup-001",
+                "type": "lookup",
+                "question": "What was the value?",
+                "expected": NumericExpected(value=1, unit="USD"),
+                "evidence": [
+                    FactLocator(cik=AAPL.cik, concept=concept, fiscal_year=2024, fiscal_period="FY")
+                ],
+            }
+        )
+        ids = await gold_chunk_ids(worker_sessionmaker, q, "section_tables", None)
+        async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+            return list(
+                (
+                    await s.execute(
+                        text("select text from chunks where id = any(:i)"), {"i": list(ids)}
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+    assert any("391,035" in t for t in await gold(revenue))
+    assert any("6.08" in t for t in await gold("EarningsPerShareDiluted"))

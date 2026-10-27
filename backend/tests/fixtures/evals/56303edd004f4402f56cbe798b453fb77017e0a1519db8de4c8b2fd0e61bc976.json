@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"JPMorgan Chase & Co.’s net interest income rose in fiscal 2024 because (1) the mix of assets on its balance sheet and reinvestments in its investment‑securities portfolio generated more interest earnings, (2) revolving balances in Card Services were higher, (3) Markets contributed higher net interest income, and (4) wholesale deposit balances increased.  These gains were largely offset by (a) lower average deposit balances in Consumer & Community Banking (CCB) and (b) compression of deposit margins across its businesses, which reduced the net interest earned on deposits.\",\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"Net interest income increased, driven by the impact of balance sheet mix and reinvestments in the investment securities portfolio; higher revolving balances in Card Services; higher Markets net interest income; and higher wholesale deposit balances. These factors were largely offset by lower average deposit balances in CCB and deposit margin compression across the lines of business.\",\"kind\":\"textual\",\"citations\":[7]}]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2510,
+  "output_tokens": 317
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 13346,
+ "cached": false
+}

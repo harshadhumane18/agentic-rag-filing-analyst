@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"\",\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided passages do not contain the total revenue figures for fiscal 2023 and fiscal 2024, so the percentage change cannot be calculated.\",\n  \"claims\": []\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2862,
+  "output_tokens": 85
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 864,
+ "cached": false
+}

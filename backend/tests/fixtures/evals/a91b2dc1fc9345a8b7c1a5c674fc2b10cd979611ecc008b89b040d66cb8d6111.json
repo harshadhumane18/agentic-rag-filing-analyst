@@ -1,0 +1,13 @@
+{
+ "content": "{\"correct\":false,\"faithful\":true,\"unsupported_claims\":[],\"rationale\":\"The expected answer requires a gross margin percentage (above 74%), but the candidate provides a dollar amount ($71,050 million), which does not match the expected substance. The claim about the dollar amount is directly supported by the cited table, so the answer is faithful to its evidence, and there are no unsupported claims.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 406,
+  "output_tokens": 162
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 1082,
+ "cached": false
+}

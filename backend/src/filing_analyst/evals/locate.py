@@ -16,9 +16,13 @@ SECTION_CHUNKS = text(
     "select c.id, c.text from chunks c join documents d on d.id = c.document_id "
     "where d.filing_accession = :a and c.strategy = :s and c.section_key = :k"
 )
-FACT_ROW = text(
-    "select value, accession from xbrl_facts where cik = :c and concept = :k and fiscal_year = :fy "
-    "and fiscal_period = :fp order by filed desc limit 1"
+# Every ingested filing that reports the fact: the original and later comparatives are all
+# valid evidence. Facts also come from filings outside the corpus (e.g. the next year's 10-K
+# re-reporting FY2024), whose tables we don't have.
+FACT_ROWS = text(
+    "select distinct value, accession from xbrl_facts where cik = :c and concept = :k "
+    "and fiscal_year = :fy and fiscal_period = :fp "
+    "and accession in (select accession from filings)"
 )
 FACT_TABLE_CHUNKS = text(
     "select c.id, c.text, t.scale from chunks c join documents d on d.id = c.document_id "
@@ -49,20 +53,21 @@ async def _section(s: AsyncSession, loc: SectionLocator, strategy: str) -> set[U
 
 
 async def _fact(s: AsyncSession, loc: FactLocator, strategy: str) -> set[UUID]:
-    fact = (
+    facts = (
         await s.execute(
-            FACT_ROW,
+            FACT_ROWS,
             {"c": loc.cik, "k": loc.concept, "fy": loc.fiscal_year, "fp": loc.fiscal_period},
         )
-    ).first()
-    if fact is None:
-        return set()
-    rows = (await s.execute(FACT_TABLE_CHUNKS, {"a": fact.accession, "s": strategy})).all()
-    return {
-        UUID(str(r.id))
-        for r in rows
-        if any(f in r.text for f in _formats(Decimal(fact.value), int(r.scale)))
-    }
+    ).all()
+    out: set[UUID] = set()
+    for fact in facts:
+        rows = (await s.execute(FACT_TABLE_CHUNKS, {"a": fact.accession, "s": strategy})).all()
+        for r in rows:
+            # per-share values sit unscaled inside "in millions, except per share" tables
+            scales = {int(r.scale), 1}
+            if any(f in r.text for sc in scales for f in _formats(Decimal(fact.value), sc)):
+                out.add(UUID(str(r.id)))
+    return out
 
 
 async def gold_chunk_ids(

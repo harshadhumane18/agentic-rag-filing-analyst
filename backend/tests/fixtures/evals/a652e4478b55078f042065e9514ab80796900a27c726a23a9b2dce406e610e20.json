@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"Our model assumes a Services gross margin of $71,050 million for Apple in FY2024.\",\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"Services gross margin of $71,050 million for FY2024\",\"kind\":\"numeric\",\"citations\":[3]}]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 1814,
+  "output_tokens": 154
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 1421,
+ "cached": false
+}

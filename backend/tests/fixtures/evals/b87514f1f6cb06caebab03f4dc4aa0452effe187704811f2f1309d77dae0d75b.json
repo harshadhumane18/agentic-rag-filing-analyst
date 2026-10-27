@@ -1,0 +1,13 @@
+{
+ "content": "{\"correct\":true,\"faithful\":true,\"unsupported_claims\":[],\"rationale\":\"The candidate answer states the net cash provided by operating activities as $35.7 billion for fiscal 2024 and attributes the increase to higher cash from operating income, timing of payments, strategic inventory management, and offset by opioid legal charge payments. The cited evidence contains the exact figure and the same explanatory reasons, fully supporting both claims. The answer matches the expected substance.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 786,
+  "output_tokens": 164
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 1722,
+ "cached": false
+}

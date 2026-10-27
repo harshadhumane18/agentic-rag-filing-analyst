@@ -1,0 +1,13 @@
+{
+ "content": "{\"answer\":\"\",\"abstain\":true,\"abstain_reason\":\"The provided passages do not contain information about Apple Inc.'s net cash from operating activities for fiscal 2024.\",\"claims\":[]}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2892,
+  "output_tokens": 69
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 10921,
+ "cached": false
+}
