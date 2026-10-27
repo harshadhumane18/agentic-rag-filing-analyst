@@ -2,6 +2,7 @@ import json
 from collections.abc import Awaitable, Callable
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ from filing_analyst.agent.graph import build_graph, run_config
 from filing_analyst.agent.state import Budgets, Evidence
 from filing_analyst.agent.tools.registry import Registry, Tool, ToolContext, ToolResult
 from filing_analyst.answers.schema import ChunkRef, FactRefModel
+from filing_analyst.corpus.manifest import load_corpus
 from filing_analyst.llm.types import ChatResponse, ToolCall, Usage
 
 REVENUE = FactRefModel(
@@ -87,6 +89,7 @@ class Nli:
 
 
 DEFAULT_BUDGETS = Budgets()
+COMPANIES = load_corpus(Path(__file__).resolve().parents[3] / "config" / "corpus.yaml").companies
 
 
 def deps(
@@ -101,6 +104,7 @@ def deps(
         calc=None,
         nli=Nli(),  # type: ignore[arg-type]
         coverage=coverage or Cov(),
+        companies=COMPANIES,
         registry=reg,
         budgets=budgets,  # type: ignore[arg-type]
     )

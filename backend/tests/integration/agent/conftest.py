@@ -70,5 +70,6 @@ async def agent_deps(
         nli=AlwaysNli(),
         coverage=Coverage(app_sessionmaker, FakeSec()),
         registry=default_registry(),
+        companies=corpus.companies,
     )
     await calc.aclose()

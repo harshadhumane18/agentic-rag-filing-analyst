@@ -8,7 +8,6 @@ untrusted data inside <evidence> tags; the final answer is rendered from verifie
 """
 
 import json
-import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, get_args
@@ -16,6 +15,7 @@ from typing import Any, get_args
 from langchain_core.runnables import RunnableConfig
 
 from filing_analyst.agent.deps import AgentDeps
+from filing_analyst.agent.guards import check_input
 from filing_analyst.agent.state import (
     AgentState,
     Evidence,
@@ -34,12 +34,6 @@ from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass, Messa
 
 Emit = Callable[..., Awaitable[None]]
 METRICS = get_args(Metric)
-MAX_QUESTION_CHARS = 2_000
-ADVICE = re.compile(
-    r"\b(should i (buy|sell|hold|invest)|is .{1,60} a (good|bad) (investment|buy)|"
-    r"price target|buy or sell|worth investing)\b",
-    re.I,
-)
 
 OUTCOME_MESSAGES = {
     "advice": "I can't give investment advice (buy, sell or hold). I can explain what the "
@@ -135,12 +129,7 @@ def _render_evidence(evidence: list[Evidence]) -> str:
 
 def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, Any]]]]:
     async def input_guard(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        q = state["question"].strip()
-        reason = None
-        if not q or len(q) > MAX_QUESTION_CHARS:
-            reason = "invalid_input"
-        elif ADVICE.search(q):
-            reason = "advice"
+        reason = check_input(state["question"], deps.companies).reason
         await _emit(config, "guard", passed=reason is None, reason=reason)
         usage = {
             "steps": 0,

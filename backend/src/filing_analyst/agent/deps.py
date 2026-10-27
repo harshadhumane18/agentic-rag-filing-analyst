@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.agent.calc_client import CalcClient
 from filing_analyst.agent.nli import NliModel
 from filing_analyst.agent.state import Budgets
+from filing_analyst.corpus.manifest import Company
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.retrieval.retriever import Retriever
 from filing_analyst.xbrl.facts import FinancialFacts
@@ -29,3 +30,4 @@ class AgentDeps:
     registry: "Registry"
     budgets: Budgets = Budgets()
     chat_kwargs: dict[str, Any] = field(default_factory=dict)  # eval pins
+    companies: list[Company] = field(default_factory=list)  # the corpus, for the scope guard

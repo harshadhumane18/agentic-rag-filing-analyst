@@ -36,11 +36,12 @@ def build_agent_deps(
         if rcfg.rerank
         else IdentityReranker()
     )
+    companies = load_corpus(CONFIG / "corpus.yaml").companies
     retriever = Retriever(
         sm_app,
         get_embedder(settings),
         reranker,
-        load_corpus(CONFIG / "corpus.yaml").companies,
+        companies,
         load_synonyms(CONFIG / "synonyms.yaml"),
         rcfg,
         llm,
@@ -54,6 +55,7 @@ def build_agent_deps(
         nli=OnnxNli(settings.nli_repo, cache_dir=models / "nli"),
         coverage=Coverage(sm_app, sec),
         registry=default_registry(),
+        companies=companies,
         budgets=Budgets(
             settings.agent_max_steps, settings.agent_max_tokens, settings.agent_max_seconds
         ),
