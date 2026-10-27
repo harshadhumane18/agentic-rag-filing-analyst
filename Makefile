@@ -11,6 +11,10 @@ help: ## List targets
 up-gpu: ## Like `up`, but the ingestion worker embeds on the NVIDIA GPU
 	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker
 
+ollama-gpu: ## Start the local LLM on the GPU and pull its model (free, no quota)
+	docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile ollama up -d ollama
+	docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile ollama exec -T ollama ollama pull qwen2.5:7b-instruct
+
 up: ## Build and start db, migrations, api and worker; seed demo world; ingest a 3-company sample
 	docker compose up -d --build --wait db api worker
 	docker compose run --rm migrate python -m filing_analyst.scripts.seed

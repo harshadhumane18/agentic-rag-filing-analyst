@@ -19,3 +19,17 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+
+  # Local LLM on the GPU (free, no quota; also the private-data fallback): `make ollama-gpu`
+  ollama:
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"   # default is smaller: eval prompts (~3K tokens) would be cut
+    ports:
+      - "127.0.0.1:11434:11434"       # local only, for evals run from the host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

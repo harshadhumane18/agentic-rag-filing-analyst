@@ -32,17 +32,18 @@ roles:
     - {provider: groq, model: openai/gpt-oss-120b}
     - {provider: gemini, model: gemini-flash-latest}
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
   fast:                           # rewrite, classify
     - {provider: groq, model: openai/gpt-oss-20b}
     - {provider: gemini, model: gemini-flash-lite-latest}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
   judge:
     - {provider: groq, model: openai/gpt-oss-120b}
+    - {provider: groq, model: openai/gpt-oss-20b}       # separate daily quota
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
   judge_secondary:                # must be a different model family from `judge`
     - {provider: gemini, model: gemini-flash-latest}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
 
 # USD per 1M tokens, approximate public list prices — used ONLY for as-if-paid cost reporting.
 prices:
@@ -51,4 +52,4 @@ prices:
   gemini/gemini-flash-latest: {input_per_mtok: 0.30, output_per_mtok: 2.50}
   gemini/gemini-flash-lite-latest: {input_per_mtok: 0.10, output_per_mtok: 0.40}
   "openrouter/openai/gpt-oss-120b:free": {input_per_mtok: 0.15, output_per_mtok: 0.75}
-  "ollama/qwen3:4b": {input_per_mtok: 0.0, output_per_mtok: 0.0}
+  "ollama/qwen2.5:7b-instruct": {input_per_mtok: 0.0, output_per_mtok: 0.0}

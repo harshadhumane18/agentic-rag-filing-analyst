@@ -7,6 +7,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   generate-smoke                          write the smoke set's numeric (AAPL FY2024) and
                                           narrative (fixture filings, Groq) questions
   run --tier T [--pipeline naive|hybrid] [--retrieval-config PATH] [--run-id ID] [--max N]
+      [--pin ROLE=PROVIDER/MODEL ...]     (pins override the auto-chosen model per role)
                                           run or resume an eval
   report --run-id ID                      print the markdown report for a run
   benchmark [--rows 1,2,...]              M3 retrieval grid + chunking-strategy comparison
@@ -35,7 +36,7 @@ from filing_analyst.evals.report import render_report
 from filing_analyst.evals.runner import RunDeps, resolve_pins, run_eval
 from filing_analyst.ingest.embed import get_embedder
 from filing_analyst.llm.client import build_llm_client
-from filing_analyst.llm.config import available_providers, load_llm_config
+from filing_analyst.llm.config import RouteConfig, available_providers, load_llm_config
 from filing_analyst.llm.types import DataClass
 from filing_analyst.retrieval.rerank import CrossEncoderReranker, IdentityReranker, Reranker
 from filing_analyst.retrieval.retriever import Retriever
@@ -165,6 +166,20 @@ async def generate_narrative_cmd() -> int:
     return 0
 
 
+def parse_pins(items: list[str] | None) -> dict[str, RouteConfig]:
+    """`ROLE=PROVIDER/MODEL` (the model id may itself contain '/')."""
+    from filing_analyst.evals.runner import ROLES
+
+    pins: dict[str, RouteConfig] = {}
+    for item in items or []:
+        role, _, route = item.partition("=")
+        provider, _, model = route.partition("/")
+        if role not in ROLES or not provider or not model:
+            sys.exit(f"bad --pin {item!r}: expected ROLE=PROVIDER/MODEL with ROLE in {ROLES}")
+        pins[role] = RouteConfig(provider=provider, model=model)
+    return pins
+
+
 def data_class_for(q: Question) -> DataClass:
     return DataClass.PRIVATE if q.type == "team_note" else DataClass.PUBLIC
 
@@ -183,6 +198,7 @@ async def run(
     run_id: str | None,
     max_q: int | None,
     retrieval_config: Path | None = None,
+    pin_overrides: dict[str, RouteConfig] | None = None,
 ) -> int:
     s = get_settings()
     app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
@@ -198,7 +214,7 @@ async def run(
     llm = build_llm_client(s, sm_app)
     try:
         cfg = load_llm_config(s.llm_config_path)
-        pins = resolve_pins(cfg, available_providers(cfg, os.environ))
+        pins = resolve_pins(cfg, available_providers(cfg, os.environ)) | (pin_overrides or {})
         pipeline: AnswerPipeline
         if pipeline_name == "naive":
             pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
@@ -377,6 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
     r.add_argument("--pipeline", choices=["naive", "hybrid"], default="naive")
     r.add_argument("--retrieval-config", type=Path, help="retrieval YAML (hybrid only)")
+    r.add_argument("--pin", action="append", help="ROLE=PROVIDER/MODEL (repeatable)")
     r.add_argument("--run-id")
     r.add_argument("--max", type=int)
     bench = sub.add_parser("benchmark")
@@ -398,7 +415,16 @@ def main() -> None:
         sys.exit(asyncio.run(generate_smoke_cmd()))
     if args.cmd == "run":
         sys.exit(
-            asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max, args.retrieval_config))
+            asyncio.run(
+                run(
+                    args.tier,
+                    args.pipeline,
+                    args.run_id,
+                    args.max,
+                    args.retrieval_config,
+                    parse_pins(args.pin),
+                )
+            )
         )
     if args.cmd == "benchmark":
         sys.exit(asyncio.run(benchmark(args.rows.split(",") if args.rows else None)))

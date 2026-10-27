@@ -101,3 +101,29 @@ def test_calibration_kappa() -> None:
     assert (cal.agreement, round(cal.kappa, 2), cal.n) == (0.8, 0.6, 10)
     assert cal.inter_agreement == 0.0 and cal.inter_n == 1 and cal.disagreements == ["q0"]
     _ = Decimal
+
+
+def test_needs_judge_code_grades_numbers_and_abstentions() -> None:
+    from filing_analyst.evals.golden import AbstainExpected, NumericExpected
+    from filing_analyst.evals.judges import JUDGE_CALIBRATION_RATE, needs_judge
+
+    def q(i: int, qtype: str, expected: Any) -> Question:
+        return Question.model_validate(
+            {
+                "id": f"{qtype}-{i:03d}",
+                "type": qtype,
+                "question": "What happened?",
+                "expected": expected,
+            }
+        )
+
+    text = TextExpected(reference_answer="r", key_points=["k"])
+    assert needs_judge(q(1, "narrative", text), "smoke") and needs_judge(
+        q(1, "narrative", text), "full"
+    )
+    abstain = AbstainExpected(reason="advice")
+    assert not any(needs_judge(q(i, "unanswerable", abstain), "full") for i in range(1, 100))
+    numeric = [q(i, "lookup", NumericExpected(value=1, unit="USD")) for i in range(1, 501)]
+    assert not any(needs_judge(x, "smoke") for x in numeric)
+    share = sum(needs_judge(x, "full") for x in numeric) / len(numeric)
+    assert abs(share - JUDGE_CALIBRATION_RATE / 100) < 0.08  # a stable calibration sample

@@ -19,12 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
-from filing_analyst.evals.golden import NoteExpected, Question, TextExpected
+from filing_analyst.evals.golden import Question
 from filing_analyst.evals.judges import (
     JudgeVerdict,
     calibrate,
     in_secondary_sample,
     judge_answer,
+    needs_judge,
 )
 from filing_analyst.evals.locate import gold_chunk_ids
 from filing_analyst.evals.metrics import (
@@ -221,9 +222,7 @@ async def run_eval(
                 out = await pipeline.answer(q, principal)
                 ids = [c.ref.chunk_id for c in out.retrieved]
                 primary = secondary = None
-                needs = judge and (
-                    tier == "full" or isinstance(q.expected, TextExpected | NoteExpected)
-                )
+                needs = judge and needs_judge(q, tier)
                 if needs:
                     primary = await judge_answer(
                         deps.judge_client, q, out, role="judge", chat_kwargs={"pin": pins["judge"]}

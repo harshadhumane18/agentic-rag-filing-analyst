@@ -20,6 +20,7 @@ from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import ChatRequest, DataClass, Message
 
 SECONDARY_RATE = 25  # percent
+JUDGE_CALIBRATION_RATE = 30  # percent of numeric answers judged (full tier), for calibration
 
 JUDGE_SYSTEM = (
     "You are a strict grader of answers about SEC filings. Given the question, the expected "
@@ -103,8 +104,23 @@ async def judge_answer(
         raise ValueError(f"unparseable judge output for {q.id}") from exc
 
 
+def _bucket(question_id: str, salt: str = "") -> int:
+    return int(hashlib.sha256((salt + question_id).encode()).hexdigest()[:8], 16) % 100
+
+
 def in_secondary_sample(question_id: str) -> bool:
-    return int(hashlib.sha256(question_id.encode()).hexdigest()[:8], 16) % 100 < SECONDARY_RATE
+    return _bucket(question_id) < SECONDARY_RATE
+
+
+def needs_judge(q: Question, tier: str) -> bool:
+    """Code grades what code can: numbers (numeric match) and abstentions. The LLM judge reads
+    free-text and team-note answers, plus (full tier) a stable sample of numeric answers so the
+    judge's agreement with exact numeric truth is still measured."""
+    if isinstance(q.expected, TextExpected | NoteExpected):
+        return True
+    if isinstance(q.expected, NumericExpected):
+        return tier == "full" and _bucket(q.id, "calibration:") < JUDGE_CALIBRATION_RATE
+    return False
 
 
 @dataclass(frozen=True)

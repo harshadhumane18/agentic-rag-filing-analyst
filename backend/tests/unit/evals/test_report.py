@@ -60,3 +60,29 @@ def test_cli_parser() -> None:
         ["run", "--tier", "retrieval", "--pipeline", "hybrid", "--retrieval-config", "r.yaml"]
     )
     assert (h.pipeline, str(h.retrieval_config)) == ("hybrid", "r.yaml")
+
+
+def test_pin_overrides_parse() -> None:
+    import pytest
+
+    from filing_analyst.scripts.evals import build_parser, parse_pins
+
+    a = build_parser().parse_args(
+        [
+            "run",
+            "--tier",
+            "full",
+            "--pin",
+            "reasoning=ollama/qwen2.5:7b-instruct",
+            "--pin",
+            "judge=groq/openai/gpt-oss-20b",
+        ]
+    )
+    pins = parse_pins(a.pin)
+    assert (pins["reasoning"].provider, pins["reasoning"].model) == (
+        "ollama",
+        "qwen2.5:7b-instruct",
+    )
+    assert (pins["judge"].provider, pins["judge"].model) == ("groq", "openai/gpt-oss-20b")
+    with pytest.raises(SystemExit):
+        parse_pins(["planner=groq/x"])
