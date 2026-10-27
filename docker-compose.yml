@@ -57,6 +57,19 @@ services:
       retries: 20
     stop_grace_period: 30s
 
+  web:  # Next.js frontend; proxies /api to the api service
+    build:
+      context: ./frontend
+      args:
+        API_URL: http://api:8000
+    image: filing-analyst-web:local
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   calc:  # calculator sandbox (spec 11.3): no egress, read-only, non-root, capped resources
     build:
       context: ./backend

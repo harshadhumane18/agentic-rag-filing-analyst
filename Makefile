@@ -8,6 +8,12 @@ BATCH_RETRY_WAIT_S := 65
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
+web-dev: ## Run the frontend in dev mode against the local API (http://localhost:3000)
+	cd frontend && API_URL=http://localhost:8000 npm run dev
+
+web-test: ## Frontend lint, typecheck and unit tests
+	cd frontend && npm run lint && npm run typecheck && npm test
+
 up-gpu: ## Like `up`, but the ingestion worker embeds on the NVIDIA GPU
 	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker
 
@@ -59,7 +65,7 @@ eval-retrieval: ## Retrieval-only eval (no LLM)
 	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier retrieval
 
 eval-record-smoke: ## Record smoke-gate LLM fixtures + baseline (real providers, keys from .env)
-	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) SMOKE_PINS=$(SMOKE_PINS) uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
 
 eval-smoke: ## Smoke eval (20 questions)
 	docker compose run --rm -e FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) worker python -m filing_analyst.scripts.evals run --tier smoke
