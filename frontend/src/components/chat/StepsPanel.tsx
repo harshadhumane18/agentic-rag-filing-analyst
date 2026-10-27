@@ -12,6 +12,15 @@ function Step({ e }: { e: AgentEvent }) {
       return <span className="text-slate-500">Started</span>;
     case "guard":
       return <span>{e.passed ? "Question accepted" : `Declined: ${e.reason}`}</span>;
+    case "memory_suggested":
+      return <span>Suggested a memory to save</span>;
+    case "context":
+      return (
+        <span>
+          Understood as <q className="italic">{e.standalone}</q>
+          {e.memories > 0 && <span className="text-slate-500"> · {e.memories} saved memor{e.memories === 1 ? "y" : "ies"} used</span>}
+        </span>
+      );
     case "plan":
       return (
         <div>

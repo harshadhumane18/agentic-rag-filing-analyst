@@ -42,6 +42,8 @@ type Base = { run_id: string; seq: number; ts: string };
 export type AgentEvent =
   | (Base & { type: "run_started"; question: string })
   | (Base & { type: "guard"; passed: boolean; reason: string | null })
+  | (Base & { type: "memory_suggested"; content: string })
+  | (Base & { type: "context"; standalone: string; memories: number })
   | (Base & { type: "plan"; steps: string[] })
   | (Base & { type: "tool_call"; name: string; args: Record<string, unknown> })
   | (Base & { type: "tool_result"; name: string; ok: boolean; summary: string; evidence_ids: string[] })
@@ -68,3 +70,5 @@ export type Me = {
 
 export type Conversation = { id: string; title: string; created_at: string; updated_at: string };
 export type Message = { id: string; role: "user" | "assistant"; content: string; run_id: string | null; created_at: string };
+
+export type Memory = { id: string; content: string; created_at: string };

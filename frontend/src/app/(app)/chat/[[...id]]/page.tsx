@@ -7,6 +7,7 @@ import ReactMarkdown from "react-markdown";
 
 import { AnswerView } from "@/components/chat/AnswerView";
 import { ApprovalCard } from "@/components/chat/ApprovalCard";
+import { MemoryCard } from "@/components/memory/MemoryCard";
 import { AskBox } from "@/components/chat/AskBox";
 import { ConversationList } from "@/components/chat/ConversationList";
 import { SourcePanel } from "@/components/chat/SourcePanel";
@@ -91,6 +92,7 @@ export default function ChatPage() {
           const answer = t.events.find((e) => e.type === "answer");
           const abstain = t.events.find((e) => e.type === "abstain");
           const approval = t.events.find((e) => e.type === "approval_required");
+          const suggestion = t.events.find((e) => e.type === "memory_suggested");
           const runId = t.events[0]?.run_id;
           return (
             <div key={i} className="flex flex-col gap-3">
@@ -103,8 +105,9 @@ export default function ChatPage() {
                   }
                 />
               )}
+              {suggestion && suggestion.type === "memory_suggested" && <MemoryCard content={suggestion.content} />}
               {answer && answer.type === "answer" && <AnswerView answer={answer.answer} onCite={setSource} />}
-              {abstain && abstain.type === "abstain" && !answer && (
+              {abstain && abstain.type === "abstain" && !answer && !suggestion && (
                 <AnswerView
                   answer={{ answer_markdown: "I couldn't answer that from verified evidence.", claims: [], confidence: 0, abstained: true, abstain_reason: abstain.reason, as_of: null }}
                   onCite={setSource}
