@@ -80,7 +80,9 @@ def is_injection(text: str) -> bool:
     return bool(_SCANNER.scan(text)) or any(p.search(text) for p in _JAILBREAK)
 
 
-def check_input(text: str, companies: Iterable[Company]) -> GuardResult:
+def check_input(text: str, companies: Iterable[Company], context: str = "") -> GuardResult:
+    """`context` is the conversation's previous user turn: a follow-up ("and the year before?")
+    is in scope when the conversation is. Injection and advice checks see only the new text."""
     t = text.strip()
     if not t or len(t) > MAX_CHARS:
         return GuardResult(False, "invalid_input")
@@ -88,7 +90,10 @@ def check_input(text: str, companies: Iterable[Company]) -> GuardResult:
         return GuardResult(False, "prompt_injection")
     if _ADVICE.search(t):
         return GuardResult(False, "advice")
-    if not (_FINANCE.search(t) or _TEAM_NOTES.search(t) or _mentions_company(t, companies)):
+    scope = f"{t}\n{context}"
+    if not (
+        _FINANCE.search(scope) or _TEAM_NOTES.search(scope) or _mentions_company(scope, companies)
+    ):
         return GuardResult(False, "out_of_scope")
     return GuardResult(True)
 

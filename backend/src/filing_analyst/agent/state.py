@@ -46,7 +46,8 @@ class AgentState(TypedDict, total=False):
     """Checkpointed after every node, so everything here is JSON-shaped."""
 
     question: str
-    history: list[dict[str, str]]  # prior conversation turns {role, content}
+    history: list[dict[str, str]]  # [summary turn] + recent turns {role, content}
+    standalone: str  # the question rewritten to stand alone (follow-ups), else the question
     plan: list[str]
     messages: list[dict[str, Any]]  # the act loop's transcript (llm.types.Message dumps)
     evidence: list[dict[str, Any]]  # evidence_to_dict(...)

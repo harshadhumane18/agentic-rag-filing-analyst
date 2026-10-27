@@ -28,6 +28,19 @@ class GuardEvent(_Event):
     reason: str | None = None
 
 
+class MemorySuggestedEvent(_Event):
+    """ "Remember that ...": shown for the user to confirm; nothing is stored until they do."""
+
+    type: Literal["memory_suggested"] = "memory_suggested"
+    content: str
+
+
+class ContextEvent(_Event):
+    type: Literal["context"] = "context"
+    standalone: str  # the question as the agent understood it (follow-ups rewritten)
+    memories: int = 0  # saved memories given to the agent as context
+
+
 class PlanEvent(_Event):
     type: Literal["plan"] = "plan"
     steps: list[str]
@@ -87,6 +100,8 @@ class RunFinishedEvent(_Event):
 AgentEvent = Annotated[
     RunStartedEvent
     | GuardEvent
+    | MemorySuggestedEvent
+    | ContextEvent
     | PlanEvent
     | ToolCallEvent
     | ToolResultEvent
