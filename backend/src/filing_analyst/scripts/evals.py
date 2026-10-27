@@ -9,6 +9,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   run --tier T [--pipeline naive|hybrid] [--retrieval-config PATH] [--run-id ID] [--max N]
                                           run or resume an eval
   report --run-id ID                      print the markdown report for a run
+  benchmark [--rows 1,2,...]              M3 retrieval grid + chunking-strategy comparison
 """
 
 import argparse
@@ -253,6 +254,79 @@ async def run(
     return 0
 
 
+async def benchmark(rows: list[str] | None) -> int:
+    """Retrieval tier over the M3 grid (k=10), then the best row x 3 chunking strategies on the
+    questions whose filings have all three (big tech). Prints a markdown report."""
+    from filing_analyst.evals.benchmark import ROWS, BenchRow, TimedPipeline, render_benchmark
+
+    s = get_settings()
+    app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
+    if s.db_worker_url is None or not app_url:
+        sys.exit("FA_DB_WORKER_URL and FA_DB_APP_URL_EVAL are required")
+    worker_engine, app_engine = (
+        make_engine(s.db_worker_url.get_secret_value()),
+        make_engine(app_url),
+    )
+    sm_worker, sm_app = make_sessionmaker(worker_engine), make_sessionmaker(app_engine)
+    llm = build_llm_client(s, sm_app)
+    corpus = load_corpus(CONFIG / "corpus.yaml")
+    embedder, synonyms = get_embedder(s), load_synonyms(CONFIG / "synonyms.yaml")
+    rerankers: dict[str, Reranker] = {}
+    deps = RunDeps(sm_worker, sm_app, llm, {}, VERSION, golden_hash(VERSION))
+    questions = load_golden(VERSION)
+
+    async def run_row(label: str, cfg: RetrievalConfig, qs: list[Question]) -> BenchRow:
+        if cfg.rerank and cfg.rerank_model not in rerankers:
+            rerankers[cfg.rerank_model] = CrossEncoderReranker(
+                cfg.rerank_model, s.data_dir / "models", s.embedding_threads
+            )
+        reranker = rerankers[cfg.rerank_model] if cfg.rerank else IdentityReranker()
+        retriever = Retriever(sm_app, embedder, reranker, corpus.companies, synonyms, cfg, llm)
+        timed = TimedPipeline(HybridPipeline(retriever, llm, data_class_for, k=10))
+        rid = await run_eval("retrieval", timed, questions=qs, deps=deps, judge=False)
+        async with tenant_session(sm_worker, tenant_id=None, user_id=None) as ses:
+            summary = (
+                await ses.execute(text("select summary from eval_runs where id = :r"), {"r": rid})
+            ).scalar()
+        print(f"  {label}: run {rid}", file=sys.stderr)
+        return BenchRow(label, str(rid), summary or {}, timed.percentile(50), timed.percentile(95))
+
+    def hit10(r: BenchRow) -> float:
+        return float(r.summary.get("overall", {}).get("hit@10", {}).get("value", 0.0))
+
+    try:
+        grid = [
+            await run_row(label, RetrievalConfig.model_validate(cfg), questions)
+            for label, cfg in ROWS
+            if rows is None or label.split()[0] in rows
+        ]
+        best_label, best_cfg = next(
+            (label, cfg) for label, cfg in ROWS if label == max(grid, key=hit10).label
+        )
+        big_tech = {c.ticker for c in corpus.companies if c.sector == "big_tech"}
+        subset = [q for q in questions if q.tickers and set(q.tickers) <= big_tech]
+        strategies = [
+            await run_row(
+                f"{best_label.split(' ', 1)[1]} · {strategy}",
+                RetrievalConfig.model_validate(best_cfg | {"strategy": strategy}),
+                subset,
+            )
+            for strategy in ("fixed", "section", "section_tables")
+        ]
+    finally:
+        await llm.aclose()
+        await worker_engine.dispose()
+        await app_engine.dispose()
+    print(f"# Retrieval benchmark ({VERSION}, golden `{golden_hash(VERSION)[:12]}`)\n")
+    print(
+        "Retrieval tier, k=10, CPU (query embedding, DB, reranking). Values are point estimates "
+        "with 95% intervals; n counts questions with gold evidence. Latency is per search.\n"
+    )
+    print(render_benchmark(grid, "Stage grid (all questions, section_tables)"))
+    print(render_benchmark(strategies, f"Chunking strategies (big-tech subset, n={len(subset)})"))
+    return 0
+
+
 async def report(run_id: str) -> int:
     s = get_settings()
     if s.db_worker_url is None:
@@ -305,6 +379,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--retrieval-config", type=Path, help="retrieval YAML (hybrid only)")
     r.add_argument("--run-id")
     r.add_argument("--max", type=int)
+    bench = sub.add_parser("benchmark")
+    bench.add_argument("--rows", help="comma-separated row ids, e.g. 1,2,3,4a (default: all)")
     rep = sub.add_parser("report")
     rep.add_argument("--run-id", required=True)
     return parser
@@ -324,6 +400,8 @@ def main() -> None:
         sys.exit(
             asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max, args.retrieval_config))
         )
+    if args.cmd == "benchmark":
+        sys.exit(asyncio.run(benchmark(args.rows.split(",") if args.rows else None)))
     sys.exit(asyncio.run(report(args.run_id)))
 
 
