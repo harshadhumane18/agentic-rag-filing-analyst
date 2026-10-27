@@ -42,7 +42,8 @@ BEGIN
     ON CONFLICT (key, window_start) DO UPDATE SET count = r.count + 1 RETURNING count INTO v_team;
     DELETE FROM public.rate_limits WHERE window_start < now() - interval '1 hour';
     IF v_user > p_per_user OR v_team > p_per_team THEN
-        RETURN greatest(1, ceil(extract(epoch FROM v_start + make_interval(secs => p_window_s) - now())))::int;
+        RETURN greatest(1, ceil(extract(epoch FROM
+            v_start + make_interval(secs => p_window_s) - now())))::int;
     END IF;
     RETURN 0;
 END $$;

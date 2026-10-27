@@ -25,6 +25,7 @@ from filing_analyst.auth.principal import (
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+ASK_LIMIT = ask_limit()
 
 
 class AskBody(BaseModel):
@@ -63,7 +64,7 @@ def _stream(events: AsyncIterator[Any], headers: dict[str, str] | None = None) -
 
 @router.post("/ask", response_class=StreamingResponse)
 async def ask(
-    body: AskBody, request: Request, principal: Principal = Depends(ask_limit())
+    body: AskBody, request: Request, principal: Principal = Depends(ASK_LIMIT)
 ) -> StreamingResponse:
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
