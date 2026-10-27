@@ -170,7 +170,10 @@ class LlmClient:
                         await self._cache_put(key, resp)
                     return resp
 
-                breaker.record_failure()
+                if error.kind is ErrorKind.RATE_LIMITED:
+                    breaker.record_throttled()  # backoff handles 429s; they aren't outages
+                else:
+                    breaker.record_failure()
                 attempts.append((route.provider, route.model, error.kind))
                 await self._record(
                     rec(

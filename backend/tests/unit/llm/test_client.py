@@ -370,3 +370,17 @@ async def test_pinned_route_must_allow_private(make_client: Any) -> None:
             data_class=DataClass.PRIVATE,
             pin=RouteConfig(provider="gemini", model="flash"),
         )
+
+
+@respx.mock
+async def test_rate_limits_do_not_open_the_breaker(make_client: Any) -> None:
+    # A 429 means "slow down", not "broken": a burst of them on a tight free-tier budget must
+    # not make the client treat the provider as down (that paused pinned eval runs).
+    client, *_ = make_client()
+    throttled = httpx.Response(429, headers={"Retry-After": "1"})
+    groq = respx.post(GROQ).mock(side_effect=[throttled] * 6 + [ok()])
+    respx.post(GEMINI).mock(return_value=ok())
+    for _ in range(3):  # 2 attempts each: 6 consecutive 429s (breaker threshold is 5)
+        assert (await chat(client)).provider == "gemini"
+    assert (await chat(client)).provider == "groq"  # still tried: the breaker stayed closed
+    assert groq.call_count == 7
