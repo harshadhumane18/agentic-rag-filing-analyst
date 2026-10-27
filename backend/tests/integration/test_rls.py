@@ -141,6 +141,7 @@ RLS_EXEMPT = {
     "eval_runs",
     "eval_results",
     "human_labels",
+    "checkpoint_migrations",  # LangGraph schema version numbers only
 }
 
 
