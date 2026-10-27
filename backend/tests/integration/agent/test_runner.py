@@ -161,3 +161,27 @@ async def test_sweep_marks_stale_runs_interrupted(
         )
     runner = AgentRunner(agent_deps, app_sessionmaker, pool)
     assert await runner.sweep() == 1
+
+
+async def test_a_recorded_run_replays_deterministically(
+    agent_deps: AgentDeps,
+    app_sessionmaker: SM,
+    pool: AsyncConnectionPool,
+    two_tenants: tuple[TenantWorld, TenantWorld],
+) -> None:
+    from filing_analyst.agent.replay import replay_run
+
+    reg = Registry([Tool("slow_fact", "fact", FACT_TOOL.args_model, False, FACT_TOOL.run)])
+    deps = replace(agent_deps, llm=Scripted(PLAN, CALL, reply("done"), ANSWER), registry=reg)  # type: ignore[arg-type]
+    a, _ = two_tenants
+    streamed = [
+        ev
+        async for ev in AgentRunner(deps, app_sessionmaker, pool).start(
+            who(a), "What was Apple's revenue in fiscal 2024?"
+        )
+    ]
+    rid = streamed[0].run_id
+    stored, replayed = await replay_run(
+        replace(deps, llm=Scripted()), app_sessionmaker, who(a), rid
+    )  # type: ignore[arg-type]
+    assert replayed == stored and not stored["abstained"]  # no live LLM call was needed

@@ -3,18 +3,13 @@
 from pathlib import Path
 from typing import Any
 
-from filing_analyst.llm.cache import cache_key
-from filing_analyst.llm.config import RouteConfig
+from filing_analyst.agent.replay import fixture_key
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import ChatRequest, ChatResponse
 
 
 class StaleSmokeFixturesError(RuntimeError):  # not ValueError: the runner must not swallow it
     pass
-
-
-def fixture_key(req: ChatRequest, role: str, pin: RouteConfig | None) -> str:
-    return cache_key(pin.provider, pin.model, req) if pin else cache_key("unpinned", role, req)
 
 
 class RecordingChatClient:

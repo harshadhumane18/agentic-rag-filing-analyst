@@ -13,6 +13,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -28,8 +29,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import AgentEvent
 from filing_analyst.agent.graph import build_graph, run_config
+from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.auth.principal import Principal
 from filing_analyst.db.tenant import tenant_session
+from filing_analyst.llm.types import ChatResponse
 
 _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
 RESUMABLE = ("running", "interrupted", "awaiting_approval")
@@ -115,8 +118,8 @@ class AgentRunner:
                     await s.scalar(
                         text(
                             "insert into agent_runs (tenant_id, user_id, conversation_id, "
-                            "question, status, eval_mode) "
-                            "values (:t, :u, :c, :q, 'running', :e) returning id"
+                            "question, status, eval_mode, history) "
+                            "values (:t, :u, :c, :q, 'running', :e, cast(:h as jsonb)) returning id"
                         ),
                         {
                             "t": p.tenant_id,
@@ -124,6 +127,7 @@ class AgentRunner:
                             "c": conversation_id,
                             "q": question,
                             "e": eval_mode,
+                            "h": json.dumps(history),
                         },
                     )
                 )
@@ -208,6 +212,36 @@ class AgentRunner:
                 )
             await queue.put(ev)
 
+        async with self._session(p) as s:
+            n = int(
+                await s.scalar(
+                    text("select count(*) from agent_llm_responses where run_id = :r"),
+                    {"r": run_id},
+                )
+                or 0
+            )
+
+        async def record(key: str, resp: ChatResponse) -> None:
+            nonlocal n
+            n += 1
+            async with self._session(p) as s:
+                await s.execute(
+                    text(
+                        "insert into agent_llm_responses (run_id, n, tenant_id, user_id, key, "
+                        "response) values (:r, :n, :t, :u, :k, cast(:v as jsonb))"
+                    ),
+                    {
+                        "r": run_id,
+                        "n": n,
+                        "t": p.tenant_id,
+                        "u": p.user_id,
+                        "k": key,
+                        "v": resp.model_dump_json(),
+                    },
+                )
+
+        deps = replace(self._deps, llm=RecordingChatClient(self._deps.llm, record))
+
         async def execute() -> None:
             try:
                 if first is not None:
@@ -218,7 +252,7 @@ class AgentRunner:
                         "set_config('app.user_id', %s, false)",
                         (str(p.tenant_id), str(p.user_id)),
                     )
-                    graph = build_graph(self._deps, AsyncPostgresSaver(conn))
+                    graph = build_graph(deps, AsyncPostgresSaver(conn))
                     # durability="sync": a step's checkpoint is committed before the next step
                     # starts (the default writes it in the background, so a crash could lose it)
                     out = await graph.ainvoke(

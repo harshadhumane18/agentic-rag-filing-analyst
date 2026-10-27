@@ -20,7 +20,7 @@ down_revision = "0008"
 branch_labels = None
 depends_on = None
 
-USER_PRIVATE = ("conversations", "messages", "agent_runs", "agent_events")
+USER_PRIVATE = ("conversations", "messages", "agent_runs", "agent_events", "agent_llm_responses")
 CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
 
 SQL = """
@@ -53,6 +53,7 @@ CREATE TABLE agent_runs (
     answer jsonb,
     error text,
     eval_mode boolean NOT NULL DEFAULT false,
+    history jsonb NOT NULL DEFAULT '[]',  -- conversation turns the run started from (replay)
     created_at timestamptz NOT NULL DEFAULT now(),
     finished_at timestamptz
 );
@@ -80,6 +81,17 @@ CREATE TABLE agent_events (
     payload jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (run_id, seq)
+);
+
+-- Every LLM response of a run, in order, keyed by request: deterministic replay (spec 8.3).
+CREATE TABLE agent_llm_responses (
+    run_id uuid NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+    n int NOT NULL,
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key text NOT NULL,
+    response jsonb NOT NULL,
+    PRIMARY KEY (run_id, n)
 );
 
 CREATE TABLE approvals (
@@ -146,5 +158,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP SCHEMA agent CASCADE")
     op.execute(f"DROP TABLE {', '.join(CHECKPOINT_TABLES)}, checkpoint_migrations")
-    op.execute("DROP TABLE approvals, agent_events, messages, agent_runs, conversations")
+    op.execute(
+        "DROP TABLE approvals, agent_llm_responses, agent_events, messages, agent_runs, "
+        "conversations"
+    )
     op.execute("ALTER TABLE companies DROP COLUMN fiscal_year_offset")

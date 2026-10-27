@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     otel_service_name: str = "filing-analyst-api"
     log_level: str = "INFO"
 
+    # Agent (M4): per-run budgets (spec 8.1), the calculator sandbox and verification model.
+    agent_max_steps: int = Field(default=8, ge=1, le=30)
+    agent_max_tokens: int = Field(default=10_000, ge=1_000)
+    agent_max_seconds: float = Field(default=90.0, gt=0)
+    calc_url: str = "http://calc:8080"
+    nli_repo: str = "Xenova/nli-deberta-v3-xsmall"
+    retrieval_config_path: Path = Path("config/retrieval.yaml")
+
     @field_validator("sec_user_agent")
     @classmethod
     def _contact_email(cls, v: str | None) -> str | None:

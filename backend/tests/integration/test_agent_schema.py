@@ -9,7 +9,14 @@ from tests.conftest import DbUrls
 from tests.factories import TenantWorld, add_member, make_user
 
 SM = async_sessionmaker[AsyncSession]
-TENANT_TABLES = ["conversations", "messages", "agent_runs", "agent_events", "approvals"]
+TENANT_TABLES = [
+    "conversations",
+    "messages",
+    "agent_runs",
+    "agent_events",
+    "agent_llm_responses",
+    "approvals",
+]
 
 
 async def test_tables_exist_with_rls_forced(owner_engine: AsyncEngine) -> None:
