@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:${FA_DB_PORT:-5432}:5432"  # local only: never expose the superuser to the LAN
     volumes:
       - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped  # come back after a host reboot like api and worker
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 2s
