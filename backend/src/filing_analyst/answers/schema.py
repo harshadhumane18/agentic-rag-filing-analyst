@@ -1,4 +1,5 @@
-"""Answer contract (roadmap §2): claims with citations to filing chunks or XBRL facts."""
+"""Answer contract (roadmap §2): claims with citations to filing chunks, XBRL facts or
+sandboxed calculations."""
 
 from datetime import date
 from decimal import Decimal
@@ -32,7 +33,16 @@ class FactRefModel(_Frozen):
     filing_accession: str
 
 
-EvidenceRef = Annotated[ChunkRef | FactRefModel, Field(discriminator="kind")]
+class CalcRef(_Frozen):
+    """A sandboxed calculation over cited facts or table cells (never team-note figures)."""
+
+    kind: Literal["calc"] = "calc"
+    expr: str
+    inputs: dict[str, str]  # variable -> evidence id (E#) of a fact or filing table chunk
+    result: Decimal
+
+
+EvidenceRef = Annotated[ChunkRef | FactRefModel | CalcRef, Field(discriminator="kind")]
 
 
 class Claim(_Frozen):

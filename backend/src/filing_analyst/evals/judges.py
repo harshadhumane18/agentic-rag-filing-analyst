@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from filing_analyst.answers.schema import ChunkRef
+from filing_analyst.answers.schema import CalcRef, ChunkRef, FactRefModel
 from filing_analyst.evals.golden import (
     AbstainExpected,
     NoteExpected,
@@ -64,8 +64,10 @@ def _prompt(q: Question, out: PipelineOutput) -> str:
         for ref in claim.citations:
             if isinstance(ref, ChunkRef) and ref.chunk_id in texts:
                 cited.append(f"(claim {i}) {texts[ref.chunk_id][:1500]}")
-            elif not isinstance(ref, ChunkRef):
+            elif isinstance(ref, FactRefModel):
                 cited.append(f"(claim {i}) XBRL fact {ref.concept} = {ref.value} {ref.unit}")
+            elif isinstance(ref, CalcRef):
+                cited.append(f"(claim {i}) calculation {ref.expr} = {ref.result}")
     return (
         f"Question: {q.question}\n\nExpected answer: {_expected_text(q)}\n\n"
         f"Candidate answer: {out.answer.answer_markdown}\n\nClaims:\n{claims or '(none)'}\n\n"
