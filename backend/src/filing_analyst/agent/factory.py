@@ -59,6 +59,7 @@ def build_agent_deps(
         registry=default_registry(),
         companies=companies,
         memories=MemoryStore(sm_app, embedder),
+        context_budget_tokens=settings.context_budget_tokens,
         budgets=Budgets(
             settings.agent_max_steps, settings.agent_max_tokens, settings.agent_max_seconds
         ),

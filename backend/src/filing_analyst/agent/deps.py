@@ -33,3 +33,4 @@ class AgentDeps:
     chat_kwargs: dict[str, Any] = field(default_factory=dict)  # eval pins
     companies: list[Company] = field(default_factory=list)  # the corpus, for the scope guard
     memories: "MemoryStore | None" = None  # long-term memory (None: disabled)
+    context_budget_tokens: int = 1_500  # conversation turns kept verbatim (spec 10)

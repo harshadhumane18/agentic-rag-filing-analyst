@@ -150,7 +150,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         return {"abstain_reason": reason, "usage": usage, "evidence": [], "replanned": False}
 
     async def contextualize(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        turns = state.get("history", [])[-4:]
+        turns = state.get("history", [])  # already within the context budget
         history = "\n".join(f'<turn role="{t["role"]}">{t["content"][:1500]}</turn>' for t in turns)
         user = state["question"]
         if history:

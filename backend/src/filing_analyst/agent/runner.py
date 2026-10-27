@@ -33,10 +33,10 @@ from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.auth.principal import Principal
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.llm.types import ChatResponse
+from filing_analyst.memory.context import ConversationContext
 
 _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
 RESUMABLE = ("running", "interrupted", "awaiting_approval")
-HISTORY_TURNS = 4
 
 
 async def reset_connection(conn: AsyncConnection[Any]) -> None:
@@ -105,14 +105,8 @@ class AgentRunner:
         async with self._session(p) as s:
             history = []
             if conversation_id is not None:
-                rows = await s.execute(
-                    text(
-                        "select role, content from messages where conversation_id = :c "
-                        "order by created_at desc limit :n"
-                    ),
-                    {"c": conversation_id, "n": HISTORY_TURNS},
-                )
-                history = [{"role": r.role, "content": r.content} for r in reversed(rows.all())]
+                ctx = ConversationContext(self._deps.llm, self._deps.context_budget_tokens)
+                history = await ctx.history(s, p, conversation_id)
             run_id = UUID(
                 str(
                     await s.scalar(
