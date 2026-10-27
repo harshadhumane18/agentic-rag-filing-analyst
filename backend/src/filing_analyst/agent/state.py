@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
-from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, FactRefModel
+from pydantic import TypeAdapter
+
+from filing_analyst.answers.schema import CalcRef, ChunkRef, EvidenceRef, FactRefModel
 
 EvidenceKind = Literal["filing", "team_note", "fact", "calc"]
 
@@ -27,7 +29,7 @@ class Budgets:
 class Usage:
     steps: int = 0
     tokens: int = 0
-    started_at: float = 0.0  # time.monotonic() at run start
+    started_at: float = 0.0  # wall clock (time.time()) at run start: survives a resume
 
 
 def exceeded(b: Budgets, u: Usage, now: float) -> Literal["steps", "tokens", "time"] | None:
@@ -41,15 +43,35 @@ def exceeded(b: Budgets, u: Usage, now: float) -> Literal["steps", "tokens", "ti
 
 
 class AgentState(TypedDict, total=False):
-    run_id: str
+    """Checkpointed after every node, so everything here is JSON-shaped."""
+
     question: str
     history: list[dict[str, str]]  # prior conversation turns {role, content}
     plan: list[str]
-    messages: list[dict[str, Any]]  # the act loop's LLM transcript
-    evidence: list[Evidence]
-    draft: Answer | None
-    answer: Answer | None
-    usage: Usage
+    messages: list[dict[str, Any]]  # the act loop's transcript (llm.types.Message dumps)
+    evidence: list[dict[str, Any]]  # evidence_to_dict(...)
+    draft: dict[str, Any] | None  # Answer dump before verification
+    answer: dict[str, Any] | None  # final Answer dump
+    usage: dict[str, float]  # Usage fields
     replanned: bool
     eval_mode: bool
+    uncovered: str | None  # ticker of a registrant that isn't ingested yet
+    pending: dict[str, Any] | None  # a side-effect tool call awaiting approval
+    route: str
     abstain_reason: str | None
+
+
+_REF: TypeAdapter[ChunkRef | FactRefModel | CalcRef] = TypeAdapter(EvidenceRef)
+
+
+def evidence_to_dict(e: Evidence) -> dict[str, Any]:
+    return {"id": e.id, "ref": e.ref.model_dump(mode="json"), "text": e.text, "kind": e.source_kind}
+
+
+def evidence_from_dict(d: dict[str, Any]) -> Evidence:
+    return Evidence(d["id"], _REF.validate_python(d["ref"]), d["text"], d["kind"])
+
+
+def usage_of(state: AgentState) -> Usage:
+    u = state.get("usage") or {}
+    return Usage(int(u.get("steps", 0)), int(u.get("tokens", 0)), float(u.get("started_at", 0.0)))
