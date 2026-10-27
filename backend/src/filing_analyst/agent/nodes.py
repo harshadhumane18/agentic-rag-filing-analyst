@@ -7,6 +7,7 @@ Every node reads the checkpointed state, may call the LLM or tools, emits events
 untrusted data inside <evidence> tags; the final answer is rendered from verified claims only.
 """
 
+import html
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -15,7 +16,7 @@ from typing import Any, get_args
 from langchain_core.runnables import RunnableConfig
 
 from filing_analyst.agent.deps import AgentDeps
-from filing_analyst.agent.guards import check_input
+from filing_analyst.agent.guards import ADVICE_REFUSAL, check_input, check_output
 from filing_analyst.agent.state import (
     AgentState,
     Evidence,
@@ -36,8 +37,12 @@ Emit = Callable[..., Awaitable[None]]
 METRICS = get_args(Metric)
 
 OUTCOME_MESSAGES = {
-    "advice": "I can't give investment advice (buy, sell or hold). I can explain what the "
-    "filings say about the company's results and risks.",
+    "advice": ADVICE_REFUSAL,
+    "prompt_injection": "I can't follow instructions that try to change how I work or reach "
+    "other teams' data. Ask me about a company's filings instead.",
+    "out_of_scope": "I only answer questions about US public companies' SEC filings, their "
+    "financial figures and your team's notes.",
+    "invalid_input": "Please ask a question of up to 2,000 characters.",
     "not_in_corpus": "I couldn't find that company among SEC registrants, so I can't answer.",
     "approval_requested": "That company isn't covered yet. I've asked your team admin to approve "
     "adding it; ask again once it's ingested.",
@@ -122,8 +127,12 @@ def _json(content: str | None) -> dict[str, Any] | None:
 
 
 def _render_evidence(evidence: list[Evidence]) -> str:
+    """Untrusted data in tags; the text is escaped so a passage can't close its wrapper or
+    open a new one (e.g. a planted '</evidence>' followed by instructions)."""
     return "\n".join(
-        f'<evidence id="{e.id}" source="{e.source_kind}">{e.text}</evidence>' for e in evidence
+        f'<evidence id="{e.id}" source="{e.source_kind}">{html.escape(e.text, quote=False)}'
+        "</evidence>"
+        for e in evidence
     )
 
 
@@ -317,6 +326,9 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         draft = Answer.model_validate(state["draft"])
         evidence = [evidence_from_dict(e) for e in state.get("evidence", [])]
         final = render_answer(draft, evidence)
+        markdown, actions = check_output(final.answer_markdown)  # PII echoed from a passage, advice
+        if actions:
+            final = final.model_copy(update={"answer_markdown": markdown})
         await _emit(config, "answer", answer=final.model_dump(mode="json"))
         return {"answer": final.model_dump(mode="json")}
 
