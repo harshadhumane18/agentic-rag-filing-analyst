@@ -16,6 +16,7 @@ from filing_analyst.evals.golden import (
 )
 from filing_analyst.evals.metrics import Judgement
 from filing_analyst.evals.pipeline import PipelineOutput
+from filing_analyst.llm.errors import ErrorKind, ProviderError
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import ChatRequest, DataClass, Message
 
@@ -93,7 +94,14 @@ async def judge_answer(
         max_tokens=400,
         reasoning_effort="low",
     )
-    resp = await client.chat(req, role=role, data_class=dc, **(chat_kwargs or {}))
+    try:
+        resp = await client.chat(req, role=role, data_class=dc, **(chat_kwargs or {}))
+    except ProviderError as exc:
+        # Groq validates JSON mode server-side; a malformed verdict is an unparseable verdict
+        # (the runner records the question as 'error' and continues), not a crashed run.
+        if exc.kind is ErrorKind.BAD_REQUEST and exc.detail == "json_validate_failed":
+            raise ValueError("judge returned invalid JSON") from exc
+        raise
     try:
         data = json.loads(resp.content or "")
         return JudgeVerdict(

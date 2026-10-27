@@ -127,3 +127,14 @@ def test_needs_judge_code_grades_numbers_and_abstentions() -> None:
     assert not any(needs_judge(x, "smoke") for x in numeric)
     share = sum(needs_judge(x, "full") for x in numeric) / len(numeric)
     assert abs(share - JUDGE_CALIBRATION_RATE / 100) < 0.08  # a stable calibration sample
+
+
+async def test_provider_rejecting_invalid_json_is_an_unparseable_verdict() -> None:
+    from filing_analyst.llm.errors import ErrorKind, ProviderError
+
+    class Rejecting:
+        async def chat(self, req: Any, **kw: Any) -> ChatResponse:
+            raise ProviderError("groq", ErrorKind.BAD_REQUEST, 400, detail="json_validate_failed")
+
+    with pytest.raises(ValueError, match="invalid JSON"):  # the runner records 'error' and moves on
+        await judge_answer(Rejecting(), NARR, output("x"), role="judge")  # type: ignore[arg-type]
