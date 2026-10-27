@@ -33,6 +33,8 @@ services:
   api:
     networks: [default, sandbox]
     image: filing-analyst-backend:local
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
     env_file: .env
     environment:
       # The API runs only as the RLS-bound fa_app role; blank out owner/superuser credentials.
@@ -64,6 +66,8 @@ services:
       args:
         API_URL: http://api:8000
     image: filing-analyst-web:local
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
@@ -95,6 +99,8 @@ services:
     networks: [default, sandbox]
     image: filing-analyst-backend:local
     command: ["python", "-m", "filing_analyst.jobs.worker"]
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
     env_file: .env
     environment:
       # Runs as the least-privilege fa_worker role only; no owner/API credentials.
