@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
+from mcp.server.transport_security import TransportSecuritySettings
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace.export import SpanExporter
 
@@ -20,6 +21,7 @@ from filing_analyst.db.engine import make_engine, make_sessionmaker
 from filing_analyst.jobs import router as jobs_router
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
+from filing_analyst.mcp_server import ApiKeyAuth, build_mcp
 from filing_analyst.notes import router as notes_router
 from filing_analyst.telemetry import setup_telemetry
 
@@ -39,7 +41,8 @@ def create_app(
         pool = None
         if settings.env != "test" and getattr(app.state, "agent_runner", None) is None:
             pool = await _start_agent(app, settings, sessionmaker, llm)
-        yield
+        async with app.state.mcp.session_manager.run():
+            yield
         if pool is not None:
             await app.state.agent_deps.calc.aclose()
             await pool.close()
@@ -60,6 +63,16 @@ def create_app(
     app.include_router(jobs_router.router)
     app.include_router(conversations_router.router)
     app.include_router(agent_router.router)
+    mcp = build_mcp(app)
+    app.state.mcp = mcp
+    mcp_http = mcp.streamable_http_app(
+        streamable_http_path="/",
+        stateless_http=True,  # each request carries its own team identity
+        json_response=True,
+        # authenticated by team API key; reached through the API's own host/proxy
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    app.mount("/mcp", ApiKeyAuth(mcp_http, app))
     FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
     return app
 
