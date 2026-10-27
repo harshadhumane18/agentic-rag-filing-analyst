@@ -81,3 +81,7 @@ eval-report: ## Write the report for RUN=<id> to docs/reports/eval/
 
 eval-retrieval-latency: ## Retrieval latency budget (p95 < 1.5 s) — run on an idle machine
 	cd backend && uv run pytest -s -m perf tests/integration/retrieval/test_retriever.py
+
+security-report: ## Run the security suites (CALC_CONTAINER=1 also checks the live calc container) and write docs/reports/security.md
+	cd backend && SECURITY_RESULTS=/tmp/fa-security-probes.json uv run pytest -q tests/security
+	cd backend && uv run python -m filing_analyst.scripts.security report --probes /tmp/fa-security-probes.json > ../docs/reports/security.md

@@ -48,6 +48,20 @@ The agent's exact fact lookups, sandboxed calculations and claim verification ar
 
 Details: [agent vs baselines](docs/reports/eval/2026-10-27-agent-vs-baselines.md), [hybrid vs naive](docs/reports/eval/2026-10-27-hybrid-vs-naive.md).
 
+## Security (M6)
+
+Every guard is measured, not just present. Full numbers: [docs/reports/security.md](docs/reports/security.md) (`make security-report`).
+
+| Check | Result |
+|---|---|
+| Cross-team leak probes (API, agent, tools, MCP) | **22 probes, 0 leaks**, with a positive control |
+| Injection / advice / out-of-scope guards (in-sample) | 100% blocked (n = 35 / 30 / 35) |
+| False positives on legitimate questions | 0 / 182 (95% CI 0–2.1%) |
+| Held-out `deepset/prompt-injections` attacks | 98% blocked overall; the injection patterns alone catch 9.5% (the scope guard catches the rest) |
+| Calculator sandbox | 22 escape expressions refused; container is non-root, read-only, no egress |
+
+Other layers: retrieved text is escaped inside `<evidence>` wrappers, answers are PII-redacted and advice-checked on the way out, rate limits are per user and per team (429 + `Retry-After`), and private data only goes to providers that allow it.
+
 ## Use the app
 
 ```bash
