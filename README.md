@@ -9,7 +9,7 @@ It's built as a production-grade system:
 - resilient free-tier LLM routing
 - full observability
 
-> **Status:** M0 (foundations) and M1 (ingestion + XBRL) are complete:
+> **Status:** M0 (foundations), M1 (ingestion + XBRL), M2 (evaluation), M3 (retrieval) and M4 (agent, verified answers, streaming API, MCP) are built:
 > - **M0:** tenancy and RLS, auth, the resilient LLM client, the one-command stack, CI
 > - **M1:** SEC filings parsed into Item sections and structured tables, XBRL facts normalized to fiscal periods and versioned by filing, 3 chunking strategies with CPU (or opt-in GPU) embeddings, a Postgres job queue, team-private notes
 >
@@ -30,18 +30,23 @@ What each retrieval stage buys, on the v1 golden set (n=112 questions with gold 
 
 Metadata filters double recall at no latency cost. The stronger reranker is the next gain if a GPU makes it affordable. Full table: [benchmark report](docs/reports/eval/2026-10-27-retrieval-benchmark.md). Chunking choice: [ADR-0007](docs/adr/0007-chunking-strategy.md).
 
-## Answer quality (M2 baseline → M3 hybrid)
+## Answer quality: naive → hybrid retrieval → agent
 
-Full tier, 143 golden questions. Answers came from a local 7B model (`qwen2.5:7b-instruct`, GPU) because the production model's free daily quota was used up; grading uses code first and an LLM judge after ([ADR-0006](docs/adr/0006-evaluation-design.md)).
+Full tier, 143 golden questions, same answer model for every column: a local 7B (`qwen2.5:7b-instruct`, GPU), because the production model's free daily quota was used up. Grading is code first, LLM judge second ([ADR-0006](docs/adr/0006-evaluation-design.md)).
 
-| | Naive | Hybrid |
-|---|---|---|
-| Retrieval hit@10 | 0.11 [0.06, 0.18] | **0.26 [0.19, 0.35]** |
-| Correct | 0.27 [0.21, 0.35] | 0.34 [0.26, 0.42] |
-| Calculation / comparison correct | 0.00 / 0.00 | 0.00 / 0.00 |
-| Cross-team leaks | 0 | 0 |
+| | Naive | Hybrid (M3) | **Agent (M4)** |
+|---|---|---|---|
+| Correct | 0.27 [0.21, 0.35] | 0.34 [0.26, 0.42] | **0.42 [0.34, 0.50]** |
+| Numeric accuracy | 0.02 [0.01, 0.08] | 0.09 [0.04, 0.17] | **0.32 [0.23, 0.42]** |
+| Faithfulness | 0.72 [0.60, 0.82] | 0.57 [0.44, 0.69] | **0.95 [0.86, 0.98]** |
+| Comparisons correct | 0.00 | 0.00 | 0.33 |
+| Cross-team leaks | 0 | 0 | 0 |
 
-Retrieval clearly improves. Calculations stay at zero without tools: that's what the M4 agent's sandboxed `calculate` and fact lookups are for. Details: [hybrid vs naive](docs/reports/eval/2026-10-27-hybrid-vs-naive.md).
+The agent's exact fact lookups, sandboxed calculations and claim verification are why numbers and faithfulness jump. Its weak spots are honest:
+- **Calculations (0.07) with a 7B model.**
+- **Narrative answers** trail hybrid, because unsupported prose is removed rather than shown.
+
+Details: [agent vs baselines](docs/reports/eval/2026-10-27-agent-vs-baselines.md), [hybrid vs naive](docs/reports/eval/2026-10-27-hybrid-vs-naive.md).
 
 ## Quickstart
 
