@@ -24,6 +24,7 @@ from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
 from filing_analyst.mcp_server import ApiKeyAuth, build_mcp
 from filing_analyst.memory import router as memory_router
+from filing_analyst.metrics import MetricsMiddleware
 from filing_analyst.notes import router as notes_router
 from filing_analyst.notifications import router as notifications_router
 from filing_analyst.teams import router as teams_router
@@ -60,7 +61,9 @@ def create_app(
     app.state.llm = llm  # used from M4 onwards
     install_error_handlers(app)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(MetricsMiddleware)
     app.include_router(health.router)
+    app.include_router(health.metrics_router)
     app.include_router(auth_router.router)
     app.include_router(api_keys_router.router)
     app.include_router(notes_router.router)
@@ -81,7 +84,11 @@ def create_app(
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     app.mount("/mcp", ApiKeyAuth(mcp_http, app))
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=provider,
+        excluded_urls="/health/.*,/metrics",  # probes: noise
+    )
     return app
 
 

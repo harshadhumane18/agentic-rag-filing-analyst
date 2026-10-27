@@ -30,6 +30,7 @@ from filing_analyst.llm.provider import OpenAICompatProvider
 from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay
 from filing_analyst.llm.routing import resolve_routes
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass
+from filing_analyst.metrics import LLM_FALLBACKS, observe_llm
 from filing_analyst.telemetry import get_tracer
 
 log = logging.getLogger(__name__)
@@ -166,6 +167,8 @@ class LlmClient:
                     breaker.record_success()
                     cost = cost_usd(self._cfg.prices, route.provider, route.model, resp.usage)
                     await self._record(rec(route, "ok", attempt, resp=resp, cost=cost))
+                    if route is not routes[0]:
+                        LLM_FALLBACKS.labels(role).inc()
                     if key is not None:
                         await self._cache_put(key, resp)
                     return resp
@@ -219,6 +222,7 @@ class LlmClient:
             log.warning("LLM cache write failed; returning the response anyway", exc_info=True)
 
     async def _record(self, record: CallRecord) -> None:
+        observe_llm(record)
         if self._recorder is None:
             return
         try:

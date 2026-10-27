@@ -34,6 +34,8 @@ from filing_analyst.auth.principal import Principal
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.llm.types import ChatResponse
 from filing_analyst.memory.context import ConversationContext
+from filing_analyst.metrics import AGENT_RUNS, AGENT_SECONDS
+from filing_analyst.telemetry import get_tracer
 
 _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
 RESUMABLE = ("running", "interrupted", "awaiting_approval")
@@ -249,10 +251,17 @@ class AgentRunner:
                     graph = build_graph(deps, AsyncPostgresSaver(conn))
                     # durability="sync": a step's checkpoint is committed before the next step
                     # starts (the default writes it in the background, so a crash could lose it)
-                    out = await graph.ainvoke(
-                        graph_input, run_config(str(run_id), emit, p, eval_mode), durability="sync"
-                    )
+                    with get_tracer("filing_analyst.agent").start_as_current_span(
+                        "agent.run", attributes={"fa.run_id": str(run_id), "fa.eval": eval_mode}
+                    ):
+                        out = await graph.ainvoke(
+                            graph_input,
+                            run_config(str(run_id), emit, p, eval_mode),
+                            durability="sync",
+                        )
                 status, usage = await self._finish(p, run_id, out, time.monotonic() - started)
+                AGENT_RUNS.labels(status).inc()
+                AGENT_SECONDS.observe(time.monotonic() - started)
                 await emit(
                     "run_finished",
                     status=status,

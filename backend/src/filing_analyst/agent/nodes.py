@@ -33,6 +33,7 @@ from filing_analyst.agent.verify import verify_answer
 from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, Claim, FactRefModel
 from filing_analyst.auth.principal import Principal
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass, Message, ToolCall
+from filing_analyst.metrics import GUARD_BLOCKS
 
 Emit = Callable[..., Awaitable[None]]
 METRICS = get_args(Metric)
@@ -194,6 +195,8 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         if remember and reason in (None, "out_of_scope"):  # injection/advice still refused
             reason = "memory_suggested"
         await _emit(config, "guard", passed=reason in (None, "memory_suggested"), reason=reason)
+        if reason not in (None, "memory_suggested"):
+            GUARD_BLOCKS.labels(reason).inc()
         if reason == "memory_suggested" and remember:
             await _emit(config, "memory_suggested", content=remember["fact"].strip()[:500])
         usage = {

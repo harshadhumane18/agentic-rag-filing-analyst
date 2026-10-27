@@ -12,6 +12,7 @@ from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.nodes import Emit, make_nodes
 from filing_analyst.agent.state import AgentState
 from filing_analyst.auth.principal import Principal
+from filing_analyst.telemetry import get_tracer
 
 RECURSION_LIMIT = 80  # far above any budget-bounded run; a hard stop, never the normal exit
 
@@ -30,6 +31,17 @@ def run_config(
     }
 
 
+def _traced(name: str, fn: Any) -> Any:
+    """One span per node (`agent.<node>`), so a trace shows guard → plan → tools → verify with
+    the LLM calls nested inside the step that made them."""
+
+    async def node(state: AgentState, config: RunnableConfig) -> Any:
+        with get_tracer("filing_analyst.agent").start_as_current_span(f"agent.{name}"):
+            return await fn(state, config)
+
+    return node
+
+
 def _abstain_or(target: str) -> Any:
     def route(state: AgentState) -> str:
         return "abstain" if state.get("abstain_reason") else target
@@ -42,10 +54,8 @@ def build_graph(
 ) -> CompiledStateGraph[AgentState, Any, AgentState, AgentState]:
     nodes = make_nodes(deps)
     g: StateGraph[AgentState, Any, AgentState, AgentState] = StateGraph(AgentState)
-    for name, fn in nodes.items():
-        g.add_node(name, fn)
-    for name, fn in make_approval_nodes(deps).items():
-        g.add_node(name, fn)
+    for name, fn in {**nodes, **make_approval_nodes(deps)}.items():
+        g.add_node(name, _traced(name, fn))
     g.add_edge(START, "input_guard")
     g.add_conditional_edges("input_guard", _abstain_or("contextualize"))
     g.add_edge("contextualize", "plan")

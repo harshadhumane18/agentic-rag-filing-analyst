@@ -20,6 +20,7 @@ from filing_analyst.auth.principal import Principal
 from filing_analyst.evals.golden import Question
 from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
 from filing_analyst.llm.types import ChatResponse
+from filing_analyst.telemetry import get_tracer
 
 
 class AgentPipeline:
@@ -51,10 +52,14 @@ class AgentPipeline:
             chat_kwargs=self.chat_kwargs,  # the runner pins models here
         )
         graph = build_graph(deps, InMemorySaver())
-        out = await graph.ainvoke(
-            {"question": q.question, "history": [], "eval_mode": True},
-            run_config(str(uuid4()), None, principal, eval_mode=True),
-        )
+        # an eval failure is found in the trace UI by its question id
+        with get_tracer("filing_analyst.evals").start_as_current_span(
+            "eval.question", attributes={"fa.question_id": q.id, "fa.question_type": q.type}
+        ):
+            out = await graph.ainvoke(
+                {"question": q.question, "history": [], "eval_mode": True},
+                run_config(str(uuid4()), None, principal, eval_mode=True),
+            )
         return out, len(calls)
 
     async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]:
