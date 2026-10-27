@@ -120,3 +120,33 @@ async def test_invalid_json_from_provider_rejects_only_that_draft() -> None:
     samples = [sample(i, s) for s in ("big_tech", "banks", "retail", "energy") for i in range(2)]
     qs = await build_narrative(FlakyLlm([]), samples, target=4, per_sector=1)  # type: ignore[arg-type]
     assert len(qs) == 4
+
+
+async def test_smoke_narrative_one_per_sector_with_reserved_ids() -> None:
+    from filing_analyst.evals.gen_narrative import build_smoke_narrative
+
+    samples = [sample(i, s) for s in ("big_tech", "banks", "retail") for i in range(2)]
+    qs = await build_smoke_narrative(ScriptedLlm([]), samples)  # type: ignore[arg-type]
+    assert [q.id for q in qs] == ["narrative-901", "narrative-902", "narrative-903"]
+    assert sorted(q.meta["sector"] for q in qs) == ["banks", "big_tech", "retail"]
+
+
+async def test_long_verbatim_quotes_and_unicode_dashes_are_accepted() -> None:
+    long_sentence = (
+        "Services net sales increased " + "due to higher demand across regions " * 7 + "."
+    )
+    excerpt = f"Intro. {long_sentence} Non‑breaking hyphen text here."
+    draft = GOOD | {"quote": long_sentence.strip()}
+    smp = sample(0, "big_tech").__class__(**{**sample(0, "big_tech").__dict__, "excerpt": excerpt})
+    assert 200 < len(long_sentence) <= 400
+    assert await build_narrative(ScriptedLlm([draft]), [smp], target=1, per_sector=1)  # type: ignore[arg-type]
+    hyphen = GOOD | {"quote": "Non-breaking hyphen text here."}
+    assert await build_narrative(ScriptedLlm([hyphen]), [smp], target=1, per_sector=1)  # type: ignore[arg-type]
+
+
+async def test_glued_key_points_are_split() -> None:
+    glued = GOOD | {"key_points": ['advertising","cloud","App Store']}
+    (q,) = await build_narrative(
+        ScriptedLlm([glued]), [sample(0, "big_tech")], target=1, per_sector=1
+    )  # type: ignore[arg-type]
+    assert q.expected.key_points == ["advertising", "cloud", "App Store"]  # type: ignore[union-attr]

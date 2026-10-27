@@ -4,7 +4,8 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   generate-templates                      write unanswerable + team-note golden questions
   generate-numeric                        write XBRL-templated lookup/calculation/comparison
   generate-narrative                      draft, filter and freeze narrative questions (Groq)
-  generate-smoke                          write the smoke set's AAPL FY2024 numeric questions
+  generate-smoke                          write the smoke set's numeric (AAPL FY2024) and
+                                          narrative (fixture filings, Groq) questions
   run --tier T [--pipeline naive] [--run-id ID] [--max N]   run or resume an eval
   report --run-id ID                      print the markdown report for a run
 """
@@ -36,6 +37,15 @@ from filing_analyst.llm.types import DataClass
 CONFIG = Path("config")
 VERSION = "v1"
 SMOKE_IDS = Path("evals") / "smoke" / VERSION / "questions.txt"
+# The smoke mini-corpus filings (tests/fixtures/sec/filings/index.json).
+SMOKE_ACCESSIONS = frozenset(
+    {
+        "0000320193-24-000123",  # AAPL 10-K FY2024
+        "0000320193-25-000008",  # AAPL 10-Q Q1 FY2025
+        "0000104169-24-000056",  # WMT 10-K FY2024
+        "0000019617-24-000611",  # JPM 10-Q Q3 2024
+    }
+)
 
 
 def generate_templates() -> int:
@@ -89,6 +99,35 @@ async def generate_smoke_cmd() -> int:
         await engine.dispose()
     write_jsonl(GOLDEN_ROOT / VERSION / "smoke_numeric.jsonl", questions)
     print(f"wrote {len(questions)} smoke numeric questions: {[q.id for q in questions]}")
+    return await _generate_smoke_narrative()
+
+
+async def _generate_smoke_narrative() -> int:
+    from filing_analyst.evals.gen_narrative import build_smoke_narrative, sample_sections
+
+    s = get_settings()
+    app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
+    if s.db_worker_url is None or not app_url:
+        sys.exit("FA_DB_WORKER_URL and FA_DB_APP_URL_EVAL are required")
+    worker_engine, app_engine = (
+        make_engine(s.db_worker_url.get_secret_value()),
+        make_engine(app_url),
+    )
+    llm = build_llm_client(s, make_sessionmaker(app_engine))
+    try:
+        samples = await sample_sections(
+            make_sessionmaker(worker_engine),
+            load_corpus(CONFIG / "corpus.yaml"),
+            only_accessions=SMOKE_ACCESSIONS,
+            change_pairs=False,
+        )
+        questions = await build_smoke_narrative(llm, samples)
+    finally:
+        await llm.aclose()
+        await worker_engine.dispose()
+        await app_engine.dispose()
+    write_jsonl(GOLDEN_ROOT / VERSION / "smoke_narrative.jsonl", questions)
+    print(f"wrote {len(questions)} smoke narrative questions: {[q.id for q in questions]}")
     return 0
 
 

@@ -63,7 +63,7 @@ class SectionLocator(_Frozen):
     kind: Literal["section"] = "section"
     accession: str
     section_key: str
-    quote: str | None = Field(default=None, max_length=200)
+    quote: str | None = Field(default=None, max_length=400)
 
 
 class NoteLocator(_Frozen):

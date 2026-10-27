@@ -23,6 +23,13 @@ from filing_analyst.llm.types import ChatRequest, DataClass, Message
 
 SECTORS = ("big_tech", "banks", "retail", "energy")
 EXCERPT_CHARS = 5_000
+# Filing sentences run long; the prompt asks for <=200 chars, but a verbatim sentence up to 400
+# is still a precise locator (38 of 66 rejections in the first run were 203-255 chars).
+MAX_QUOTE_CHARS = 400
+_DASHES = str.maketrans(
+    {c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2212"}
+    | {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u00a0": " "}
+)
 _WS = re.compile(r"\s+")
 _NUMBER = re.compile(r"\d[\d,.]*%?")
 _YEAR = re.compile(r"^(19|20)\d\d$")
@@ -72,7 +79,8 @@ def passes_leakage(question: str, reference: str, key_points: list[str]) -> bool
 
 
 def _norm(s: str) -> str:
-    return _WS.sub(" ", s).strip()
+    """Whitespace and typographic dashes/quotes normalised, for verbatim-quote checks."""
+    return _WS.sub(" ", s.translate(_DASHES)).strip()
 
 
 async def _json(client: ChatClient, system: str, user: str, role: str) -> dict[str, Any] | None:
@@ -115,12 +123,18 @@ async def _accept(client: ChatClient, s: SectionSample) -> dict[str, Any] | None
         return None
     try:
         question, reference = str(draft["question"]), str(draft["reference_answer"])
-        key_points = [str(k) for k in draft["key_points"]][:5]
+        # Models sometimes glue several points into one string ('a","b'): split them back.
+        key_points = [
+            part.strip(' "')
+            for k in draft["key_points"]
+            for part in str(k).split('","')
+            if part.strip(' "')
+        ][:5]
         quote = _norm(str(draft["quote"]))
     except (KeyError, TypeError):
         return None
     sources = [s.excerpt] + ([s.prior[2]] if s.prior else [])
-    if not key_points or not quote or len(quote) > 200:
+    if not key_points or not quote or len(quote) > MAX_QUOTE_CHARS:
         return None
     if not passes_leakage(question, reference, key_points):
         return None
@@ -218,9 +232,16 @@ def _window(body: str, rng: random.Random) -> str:
 
 
 async def sample_sections(
-    sm: async_sessionmaker[AsyncSession], corpus: Corpus, seed: int = 7, per_sector: int = 20
+    sm: async_sessionmaker[AsyncSession],
+    corpus: Corpus,
+    seed: int = 7,
+    per_sector: int = 20,
+    *,
+    only_accessions: frozenset[str] | None = None,
+    change_pairs: bool = True,
 ) -> list[SectionSample]:
-    """Draw section excerpts (single and change pairs) balanced across sectors."""
+    """Draw section excerpts (single and change pairs) balanced across sectors. The smoke set
+    restricts the pool to its fixture filings and skips change pairs (no prior-year filing)."""
     rng = random.Random(seed)  # noqa: S311 - reproducible sampling, not security
     async with tenant_session(sm, tenant_id=None, user_id=None) as s:
         rows = (await s.execute(SECTION_ROWS, {"keys": ["1A", "7", "1", "I-2"]})).all()
@@ -228,7 +249,12 @@ async def sample_sections(
     out: list[SectionSample] = []
     for sector in SECTORS:
         pool = sorted(
-            (r for r in rows if r.sector == sector),
+            (
+                r
+                for r in rows
+                if r.sector == sector
+                and (only_accessions is None or r.accession in only_accessions)
+            ),
             key=lambda r: (r.ticker, r.key, r.fiscal_year, r.accession),
         )
         rng.shuffle(pool)
@@ -237,7 +263,13 @@ async def sample_sections(
             if len(picked) >= per_sector:
                 break
             prev = by_key.get((r.ticker, "1A", r.fiscal_year - 1, "10-K"))
-            if r.key == "1A" and r.form == "10-K" and prev is not None and len(picked) % 4 == 0:
+            if (
+                change_pairs
+                and r.key == "1A"
+                and r.form == "10-K"
+                and prev is not None
+                and len(picked) % 4 == 0
+            ):
                 picked.append(
                     SectionSample(
                         r.ticker,
@@ -265,3 +297,11 @@ async def sample_sections(
                 )
         out += picked
     return out
+
+
+async def build_smoke_narrative(client: ChatClient, samples: list[SectionSample]) -> list[Question]:
+    """One narrative question per sector present in `samples`, ids 9xx (reserved for the smoke
+    set, clear of the generated 001-024)."""
+    sectors = len({smp.sector for smp in samples})
+    qs = await build_narrative(client, samples, target=sectors, per_sector=1, max_drafts=12)
+    return [q.model_copy(update={"id": f"narrative-{900 + i}"}) for i, q in enumerate(qs, start=1)]
