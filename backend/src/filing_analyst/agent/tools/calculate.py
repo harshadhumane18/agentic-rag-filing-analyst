@@ -5,6 +5,7 @@ number that appears in a filing passage. Team-note figures are refused: a comput
 be verifiable all the way down.
 """
 
+import ast
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -15,7 +16,26 @@ from filing_analyst.agent.state import Evidence
 from filing_analyst.agent.tools.registry import Tool, ToolContext, ToolResult, TransientToolError
 from filing_analyst.answers.schema import CalcRef, FactRefModel
 
-_VAR = r"^[a-z][a-z0-9_]{0,19}$"
+_VAR = r"^([a-z][a-z0-9_]{0,19}|E\d+)$"
+_EVIDENCE_ATTR = re.compile(r"\b(E\d+)\.value\b")
+_EVIDENCE_NAME = re.compile(r"\bE\d+\b")
+SMALL = 12  # literal constants up to this (counts, halves, 12 months) or powers of ten are fine
+
+
+def _typed_figures(expr: str) -> list[str]:
+    """Literal numbers that look like data, not arithmetic (e.g. 574785000000, 75022)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return []  # the sandbox reports syntax errors
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            v = abs(Decimal(str(node.value)))
+            power_of_ten = v > 0 and v == Decimal(10) ** v.log10().to_integral_value()
+            if v > SMALL and not power_of_ten:
+                out.append(str(node.value))
+    return out
 
 
 class CalcInput(BaseModel):
@@ -26,8 +46,16 @@ class CalcInput(BaseModel):
 
 
 class CalcArgs(BaseModel):
-    expr: str = Field(min_length=1, max_length=500, description="e.g. (a - b) / b * 100")
-    inputs: dict[str, CalcInput] = Field(max_length=10)
+    expr: str = Field(
+        min_length=1,
+        max_length=500,
+        description="Use evidence ids as variables, e.g. E1 / E2 * 100 or (E3 - E4) / E4 * 100",
+    )
+    inputs: dict[str, CalcInput] = Field(
+        default={},
+        max_length=10,
+        description="Only for figures inside a filing passage: {var: {evidence_id, value}}",
+    )
 
 
 def _digits(s: str) -> str:
@@ -53,6 +81,20 @@ def _resolve(var: str, inp: CalcInput, evidence: dict[str, Evidence]) -> Decimal
 
 
 async def calculate(ctx: ToolContext, a: CalcArgs) -> ToolResult:
+    # Evidence ids are variables in their own right ("E1 / E2"), the natural way to say it.
+    expr = _EVIDENCE_ATTR.sub(r"\1", a.expr)
+    inputs = dict(a.inputs)
+    for eid in _EVIDENCE_NAME.findall(expr):
+        inputs.setdefault(eid, CalcInput(evidence_id=eid))
+    a = CalcArgs(expr=expr, inputs=inputs)
+    typed = _typed_figures(a.expr)
+    if typed:
+        return ToolResult(
+            False,
+            "",
+            error=f"figures {typed[:3]} are typed into the expression: pass every figure as "
+            "an entry in `inputs` (evidence id, plus the value for a filing passage)",
+        )
     try:
         variables = {v: _resolve(v, i, ctx.evidence) for v, i in a.inputs.items()}
         result = await ctx.deps.calc.eval(a.expr, variables)

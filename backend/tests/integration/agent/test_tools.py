@@ -181,3 +181,53 @@ async def test_coverage_statuses(agent_deps: AgentDeps) -> None:
     ford = await cov.resolve("F")
     assert (ford.status, ford.cik) == ("registrant_not_ingested", "0000037996")
     assert (await cov.resolve("Acme Rocket Widgets")).status == "unknown"
+
+
+async def test_calculate_refuses_figures_typed_into_the_expression(agent_deps: AgentDeps) -> None:
+    # Literal figures would bypass provenance: every real number must come in as evidence.
+    reg = agent_deps.registry
+    typed = await reg.call(
+        "calculate",
+        {"expr": "(75022 - 131895) / 574785000000 * 100", "inputs": {}},
+        ctx(agent_deps),
+    )
+    assert not typed.ok and "inputs" in (typed.error or "")
+    rev = (
+        await reg.call(
+            "get_financial_fact",
+            {"ticker": "AAPL", "metric": "revenue", "fiscal_year": 2024},
+            ctx(agent_deps),
+        )
+    ).evidence[0]
+    ok = await reg.call(
+        "calculate",
+        {"expr": "a / 1000000 * 100 / 2", "inputs": {"a": {"evidence_id": "E1"}}},
+        ctx(agent_deps, evidence=[replace(rev, id="E1")]),
+    )
+    assert ok.ok  # small constants and powers of ten are fine
+
+
+async def test_calculate_accepts_evidence_ids_as_variables(agent_deps: AgentDeps) -> None:
+    reg = agent_deps.registry
+    rev = (
+        await reg.call(
+            "get_financial_fact",
+            {"ticker": "AAPL", "metric": "revenue", "fiscal_year": 2024},
+            ctx(agent_deps),
+        )
+    ).evidence[0]
+    op = (
+        await reg.call(
+            "get_financial_fact",
+            {"ticker": "AAPL", "metric": "operating_income", "fiscal_year": 2024},
+            ctx(agent_deps),
+        )
+    ).evidence[0]
+    ev = [replace(op, id="E1"), replace(rev, id="E2")]
+    for expr in ("E1 / E2 * 100", "E1.value / E2.value * 100"):
+        res = await reg.call(
+            "calculate", {"expr": expr, "inputs": {}}, ctx(agent_deps, evidence=ev)
+        )
+        assert res.ok, res.error
+        assert abs(res.evidence[0].ref.result - Decimal("31.51")) < Decimal("0.01")  # type: ignore[union-attr]
+        assert res.evidence[0].ref.inputs == {"E1": "E1", "E2": "E2"}  # type: ignore[union-attr]
