@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from filing_analyst.llm.errors import ErrorKind, ProviderError
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import ChatRequest, DataClass, Message
 from filing_analyst.retrieval.types import Filters, RetrievalQuery
@@ -54,8 +55,15 @@ async def llm_rewrite(client: ChatClient, text: str, data_class: DataClass) -> l
         ],
         response_format="json_object",
         max_tokens=200,
+        reasoning_effort="low",
     )
-    resp = await client.chat(req, role="fast", data_class=data_class)
+    try:
+        resp = await client.chat(req, role="fast", data_class=data_class)
+    except ProviderError as exc:
+        # Groq validates JSON mode server-side; a malformed rewrite just adds no queries.
+        if exc.kind is ErrorKind.BAD_REQUEST and exc.detail == "json_validate_failed":
+            return []
+        raise
     try:
         queries = json.loads(resp.content or "").get("queries", [])
     except (ValueError, AttributeError):
