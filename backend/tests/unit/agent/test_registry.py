@@ -36,3 +36,30 @@ async def test_call_validates_and_never_raises() -> None:
     assert not bad.ok and "text" in (bad.error or "")
     unknown = await REG.call("rm_rf", {}, CTX)
     assert not unknown.ok and unknown.error == "unknown tool 'rm_rf'"
+
+
+async def test_transient_failures_are_retried_then_reported() -> None:
+    from filing_analyst.agent.tools.registry import TransientToolError
+
+    attempts = {"n": 0}
+
+    async def flaky(ctx: ToolContext, args: Any) -> ToolResult:
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            raise TransientToolError("sandbox restarting")
+        return ToolResult(ok=True, summary="ok")
+
+    async def down(ctx: ToolContext, args: Any) -> ToolResult:
+        raise TransientToolError("sandbox unreachable")
+
+    reg = Registry(
+        [Tool("flaky", "", EchoArgs, False, flaky), Tool("down", "", EchoArgs, False, down)]
+    )
+    reg.sleep = _no_sleep  # type: ignore[method-assign]
+    assert (await reg.call("flaky", {"text": "x"}, CTX)).ok and attempts["n"] == 3
+    failed = await reg.call("down", {"text": "x"}, CTX)
+    assert not failed.ok and "unavailable after 3 attempts" in (failed.error or "")
+
+
+async def _no_sleep(seconds: float) -> None:
+    return None

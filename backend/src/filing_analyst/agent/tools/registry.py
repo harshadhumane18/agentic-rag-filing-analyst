@@ -4,11 +4,14 @@ The LLM only ever sees `specs()`; every call goes through `call()`, which valida
 against the tool's model and turns any failure into a `ToolResult(ok=False)` the agent can read.
 """
 
+import asyncio
+import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from filing_analyst.agent.state import Evidence
 from filing_analyst.auth.principal import Principal
@@ -18,6 +21,12 @@ if TYPE_CHECKING:
     from filing_analyst.agent.deps import AgentDeps
 
 SUMMARY_LIMIT = 4_000
+ATTEMPTS = 3
+BACKOFF_S = 0.5
+
+
+class TransientToolError(Exception):
+    """A failure worth retrying (sandbox restarting, dropped DB connection)."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +61,7 @@ class Tool:
 class Registry:
     def __init__(self, tools: list[Tool]) -> None:
         self._tools = {t.name: t for t in tools}
+        self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
     def specs(self) -> list[ToolSpec]:
         return [t.spec() for t in self._tools.values()]
@@ -74,5 +84,16 @@ class Registry:
         except ValidationError as exc:
             fields = ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
             return ToolResult(ok=False, summary="", error=f"invalid arguments: {fields}")
-        result = await tool.run(ctx, args)
+        for attempt in range(ATTEMPTS):
+            try:
+                result = await tool.run(ctx, args)
+                break
+            except (TransientToolError, OperationalError, InterfaceError) as exc:
+                if attempt == ATTEMPTS - 1:
+                    return ToolResult(
+                        ok=False,
+                        summary="",
+                        error=f"{name} unavailable after {ATTEMPTS} attempts ({exc})",
+                    )
+                await self.sleep(BACKOFF_S * 2**attempt * (1 + random.random()))  # noqa: S311
         return ToolResult(result.ok, result.summary[:SUMMARY_LIMIT], result.evidence, result.error)

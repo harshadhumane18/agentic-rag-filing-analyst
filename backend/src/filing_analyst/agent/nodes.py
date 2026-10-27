@@ -94,14 +94,19 @@ async def _chat(deps: AgentDeps, config: RunnableConfig, req: ChatRequest) -> Ch
         # a question asked inside a team may carry private context
         data_class=DataClass.PRIVATE if principal else DataClass.PUBLIC,
         tenant_id=principal.tenant_id if principal else None,
+        request_id=_cfg(config).get("thread_id"),  # ties llm_calls accounting to the run
         **deps.chat_kwargs,
     )
 
 
 def _spent(state: AgentState, resp: ChatResponse) -> dict[str, float]:
-    u = usage_of(state)
-    tokens = (resp.usage.input_tokens + resp.usage.output_tokens) if resp.usage else 0
-    return {"steps": u.steps, "tokens": u.tokens + tokens, "started_at": u.started_at}
+    usage = dict(state.get("usage") or {})
+    t_in = resp.usage.input_tokens if resp.usage else 0
+    t_out = resp.usage.output_tokens if resp.usage else 0
+    usage["tokens"] = usage.get("tokens", 0) + t_in + t_out
+    usage["tokens_in"] = usage.get("tokens_in", 0) + t_in
+    usage["tokens_out"] = usage.get("tokens_out", 0) + t_out
+    return usage
 
 
 def _json(content: str | None) -> dict[str, Any] | None:
@@ -127,7 +132,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         elif ADVICE.search(q):
             reason = "advice"
         await _emit(config, "guard", passed=reason is None, reason=reason)
-        usage = {"steps": 0, "tokens": 0, "started_at": time.time()}
+        usage = {
+            "steps": 0,
+            "tokens": 0,
+            "tokens_in": 0,
+            "tokens_out": 0,
+            "started_at": time.time(),
+        }
         return {"abstain_reason": reason, "usage": usage, "evidence": [], "replanned": False}
 
     async def contextualize(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -239,7 +250,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         return {
             "messages": messages,
             "evidence": [evidence_to_dict(e) for e in evidence],
-            "usage": {"steps": u.steps, "tokens": u.tokens, "started_at": u.started_at},
+            "usage": {**(state.get("usage") or {}), "steps": u.steps},
             "replanned": state.get("replanned", False) or route == "plan",
             "route": route,
         }

@@ -96,6 +96,19 @@ CREATE TABLE approvals (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX approvals_pending_idx ON approvals (tenant_id, created_at) WHERE status = 'pending';
+
+-- At API startup: runs left 'running' by a dead process become resumable ('interrupted').
+-- Cross-tenant by nature, so a definer function with one narrow effect.
+CREATE SCHEMA IF NOT EXISTS agent;
+GRANT USAGE ON SCHEMA agent TO fa_app;
+CREATE FUNCTION agent.sweep_interrupted(p_older_than interval)
+RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    WITH u AS (UPDATE public.agent_runs SET status = 'interrupted'
+               WHERE status = 'running' AND created_at < now() - p_older_than RETURNING 1)
+    SELECT count(*)::int FROM u
+$$;
+REVOKE EXECUTE ON FUNCTION agent.sweep_interrupted(interval) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION agent.sweep_interrupted(interval) TO fa_app;
 """
 
 
@@ -131,6 +144,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP SCHEMA agent CASCADE")
     op.execute(f"DROP TABLE {', '.join(CHECKPOINT_TABLES)}, checkpoint_migrations")
     op.execute("DROP TABLE approvals, agent_events, messages, agent_runs, conversations")
     op.execute("ALTER TABLE companies DROP COLUMN fiscal_year_offset")

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from filing_analyst.agent.calc_expr import CalcError
 from filing_analyst.agent.state import Evidence
-from filing_analyst.agent.tools.registry import Tool, ToolContext, ToolResult
+from filing_analyst.agent.tools.registry import Tool, ToolContext, ToolResult, TransientToolError
 from filing_analyst.answers.schema import CalcRef, FactRefModel
 
 _VAR = r"^[a-z][a-z0-9_]{0,19}$"
@@ -57,6 +57,8 @@ async def calculate(ctx: ToolContext, a: CalcArgs) -> ToolResult:
         variables = {v: _resolve(v, i, ctx.evidence) for v, i in a.inputs.items()}
         result = await ctx.deps.calc.eval(a.expr, variables)
     except CalcError as exc:
+        if exc.code == "unavailable":
+            raise TransientToolError(exc.message) from exc
         return ToolResult(False, "", error=f"calculation refused ({exc.code}): {exc.message}")
     ref = CalcRef(
         expr=a.expr, inputs={v: i.evidence_id for v, i in a.inputs.items()}, result=result
