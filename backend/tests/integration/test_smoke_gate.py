@@ -12,10 +12,11 @@ import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from filing_analyst.corpus.manifest import load_corpus
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.gate import gate_failures
 from filing_analyst.evals.golden import golden_hash, load_golden
-from filing_analyst.evals.naive import NaivePipeline, NaiveRetriever
+from filing_analyst.evals.hybrid import HybridPipeline
 from filing_analyst.evals.runner import RunDeps, resolve_pins, run_eval
 from filing_analyst.ingest.embed import FastEmbedder
 from filing_analyst.ingest.pipeline import Deps, ingest_filing, load_xbrl
@@ -24,7 +25,11 @@ from filing_analyst.llm.client import build_llm_client
 from filing_analyst.llm.config import RouteConfig, available_providers, load_llm_config
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.notes.pipeline import NoteDeps, ingest_note
-from filing_analyst.scripts.evals import data_class_for
+from filing_analyst.retrieval.rerank import IdentityReranker
+from filing_analyst.retrieval.retriever import Retriever
+from filing_analyst.retrieval.rewrite import load_synonyms
+from filing_analyst.retrieval.types import load_retrieval_config
+from filing_analyst.scripts.evals import data_class_for, parse_pins
 from filing_analyst.scripts.seed import seed
 from filing_analyst.sec.submissions import companyfacts_url
 from tests.conftest import DbUrls
@@ -87,7 +92,13 @@ async def test_smoke_gate(
     if record:
         settings = test_settings()
         cfg = load_llm_config(settings.llm_config_path)
-        pins = resolve_pins(cfg, available_providers(cfg, os.environ))
+        # SMOKE_PINS="reasoning=ollama/qwen2.5:7b-instruct,judge=..." records with chosen models
+        override = os.environ.get("SMOKE_PINS")
+        pins = (
+            parse_pins(override.split(","))
+            if override
+            else resolve_pins(cfg, available_providers(cfg, os.environ))
+        )
         llm = build_llm_client(settings, app_sessionmaker)
         client = RecordingChatClient(llm, FIXTURES)
     elif not PINS.exists():
@@ -101,7 +112,17 @@ async def test_smoke_gate(
     ids = SMOKE.joinpath("questions.txt").read_text().split()
     questions = [q for q in load_golden("v1") if q.id in ids]
     assert len(questions) == len(ids), "smoke ids missing from the golden set"
-    pipeline = NaivePipeline(NaiveRetriever(app_sessionmaker, embedder), client, data_class_for)
+    # the gate tracks the default pipeline (M3, ADR-0008): vector search + metadata filters
+    corpus = load_corpus(BACKEND / "config" / "corpus.yaml")
+    retriever = Retriever(
+        app_sessionmaker,
+        embedder,
+        IdentityReranker(),
+        corpus.companies,
+        load_synonyms(BACKEND / "config" / "synonyms.yaml"),
+        load_retrieval_config(BACKEND / "config" / "retrieval.yaml"),
+    )
+    pipeline = HybridPipeline(retriever, client, data_class_for)
     run_deps = RunDeps(worker_sessionmaker, app_sessionmaker, client, pins, "v1", golden_hash("v1"))
     try:
         run_id = await run_eval("smoke", pipeline, questions=questions, deps=run_deps)

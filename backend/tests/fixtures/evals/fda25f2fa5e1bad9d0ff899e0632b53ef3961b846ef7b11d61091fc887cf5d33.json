@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"1.8%\",\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The following table shows net sales by reportable segment for 2024, 2023 and 2022 (dollars in millions):\\n\\nAmericas\\nEurope\\nGreater China\\nJapan\\nRest of Asia Pacific\",\n      \"kind\": \"numeric\",\n      \"citations\": [\n        3\n      ]\n    },\n    {\n      \"text\": \"Apple Inc. | 2024 Form 10-K | 21\",\n      \"kind\": \"textual\",\n      \"citations\": []\n    }\n  ]\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3027,
+  "output_tokens": 157
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 84292,
+ "cached": false
+}

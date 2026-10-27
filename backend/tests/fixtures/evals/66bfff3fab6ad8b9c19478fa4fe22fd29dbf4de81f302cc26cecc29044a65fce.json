@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": null,\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided context does not mention any revenue from crypto mining activities.\",\n  \"claims\": []\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2520,
+  "output_tokens": 43
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 4707,
+ "cached": false
+}

@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"$67.2 billion\",\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The following table shows the computation of basic and diluted earnings per share for 2024, 2023 and 2022 (net income in millions and shares in thousands):\",\n      \"kind\": \"numeric\",\n      \"citations\": [3]\n    }\n  ]\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3402,
+  "output_tokens": 104
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 46363,
+ "cached": false
+}

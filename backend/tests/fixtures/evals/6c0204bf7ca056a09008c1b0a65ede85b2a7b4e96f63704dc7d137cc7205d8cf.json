@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"$6.08\",\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The basic and diluted earnings per share for 2024, 2023 and 2022 were as follows (net income in millions and shares in thousands):\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    }\n  ]\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2852,
+  "output_tokens": 100
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 38664,
+ "cached": false
+}

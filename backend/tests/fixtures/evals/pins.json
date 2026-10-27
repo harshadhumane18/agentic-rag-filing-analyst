@@ -1,0 +1,14 @@
+{
+ "reasoning": {
+  "provider": "ollama",
+  "model": "qwen2.5:7b-instruct"
+ },
+ "judge": {
+  "provider": "ollama",
+  "model": "qwen2.5:7b-instruct"
+ },
+ "judge_secondary": {
+  "provider": "ollama",
+  "model": "qwen2.5:7b-instruct"
+ }
+}

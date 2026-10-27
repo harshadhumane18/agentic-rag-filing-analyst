@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"$391,035 million\",\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The following table shows net sales by category for 2024, 2023 and 2022 (dollars in millions):\\n\\nProducts and Services Performance\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    }\n  ]\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2941,
+  "output_tokens": 104
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 50133,
+ "cached": false
+}

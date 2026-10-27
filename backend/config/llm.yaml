@@ -40,6 +40,7 @@ roles:
   judge:
     - {provider: groq, model: openai/gpt-oss-120b}
     - {provider: groq, model: openai/gpt-oss-20b}       # separate daily quota
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}  # local, private-safe, no quota
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
   judge_secondary:                # must be a different model family from `judge`
     - {provider: gemini, model: gemini-flash-latest}

@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"answer\": \"73.9%\",\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"Services gross margin percentage increased during 2024 compared to 2023 due to a different Services mix.\",\n      \"kind\": \"numeric\",\n      \"citations\": [4]\n    }\n  ]\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 1948,
+  "output_tokens": 86
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 6620,
+ "cached": false
+}

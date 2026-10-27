@@ -22,6 +22,7 @@ services:
 
   # Local LLM on the GPU (free, no quota; also the private-data fallback): `make ollama-gpu`
   ollama:
+    restart: unless-stopped
     environment:
       OLLAMA_CONTEXT_LENGTH: "8192"   # default is smaller: eval prompts (~3K tokens) would be cut
     ports:

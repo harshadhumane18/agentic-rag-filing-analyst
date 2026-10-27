@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"correct\": true,\n  \"faithful\": true,\n  \"unsupported_claims\": [],\n  \"rationale\": \"The candidate answer closely aligns with the expected answer by addressing how new trade restrictions could increase product costs and necessitate changes in suppliers, restructuring of business relationships, or ceasing to offer certain products. The cited evidence from the SEC filing supports each claim made in the candidate's response.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 612,
+  "output_tokens": 86
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 4906,
+ "cached": false
+}
