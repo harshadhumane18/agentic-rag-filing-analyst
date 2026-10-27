@@ -185,3 +185,27 @@ async def test_a_recorded_run_replays_deterministically(
         replace(deps, llm=Scripted()), app_sessionmaker, who(a), rid
     )  # type: ignore[arg-type]
     assert replayed == stored and not stored["abstained"]  # no live LLM call was needed
+
+
+async def test_client_disconnect_does_not_lose_run(
+    agent_deps: AgentDeps,
+    app_sessionmaker: SM,
+    pool: AsyncConnectionPool,
+    two_tenants: tuple[TenantWorld, TenantWorld],
+) -> None:
+    reg = Registry([Tool("slow_fact", "fact", FACT_TOOL.args_model, False, FACT_TOOL.run)])
+    deps = replace(agent_deps, llm=Scripted(PLAN, CALL, reply("done"), ANSWER), registry=reg)  # type: ignore[arg-type]
+    runner = AgentRunner(deps, app_sessionmaker, pool)
+    a, _ = two_tenants
+    stream = runner.start(who(a), "What was Apple's revenue in fiscal 2024?")
+    first = await anext(stream)
+    await stream.aclose()  # the client went away after the first event
+    for _ in range(100):
+        if await runner.status(who(a), first.run_id) != "running":
+            break
+        await asyncio.sleep(0.05)
+    assert await runner.status(who(a), first.run_id) == "done"
+    assert [e.type for e in await runner.events(who(a), first.run_id)][-2:] == [
+        "answer",
+        "run_finished",
+    ]
