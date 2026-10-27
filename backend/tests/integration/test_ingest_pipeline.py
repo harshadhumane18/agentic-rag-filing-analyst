@@ -276,3 +276,40 @@ async def test_company_upsert_handles_ticker_moving_to_new_cik(
             worker_sessionmaker, "select cik, ticker from companies where ticker='XOM'"
         )
     ] == [("0000034088", "XOM")]
+
+
+@respx.mock
+async def test_ingest_company_not_in_manifest_resolves_from_sec(
+    deps: Deps, worker_sessionmaker: SM
+) -> None:
+    from dataclasses import replace
+
+    from filing_analyst.corpus.manifest import Corpus
+
+    others = [c for c in deps.corpus.companies if c.ticker != "AAPL"]
+    no_aapl = replace(
+        deps, corpus=Corpus.model_validate({**deps.corpus.model_dump(), "companies": others})
+    )
+    sub = load_json("submissions_aapl.json")
+    respx.get(submissions_url("0000320193")).mock(return_value=httpx.Response(200, json=sub))
+    for page in sub["filings"].get("files", []):
+        respx.get(f"https://data.sec.gov/submissions/{page['name']}").mock(
+            return_value=httpx.Response(200, content=(SEC / page["name"]).read_bytes())
+        )
+    respx.get(companyfacts_url("0000320193")).mock(
+        return_value=httpx.Response(200, json=load_json("companyfacts_aapl.json"))
+    )
+    payload = {"cik": "0000320193", "new_company": {"ticker": "AAPL", "name": "Apple Inc."}}
+    await ingest_company(no_aapl, ctx("ingest_company", payload))
+    (row,) = await q(
+        worker_sessionmaker,
+        "select ticker::text, sector, fiscal_year_end, fiscal_year_offset from companies",
+    )
+    assert (row.ticker, row.sector, row.fiscal_year_end, row.fiscal_year_offset) == (
+        "AAPL",
+        "other",
+        "0926",
+        0,
+    )
+    jobs = await q(worker_sessionmaker, "select kind from jobs")
+    assert sum(j.kind == "ingest_filing" for j in jobs) > 3

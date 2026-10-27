@@ -22,7 +22,13 @@ from filing_analyst.ingest.version import PARSER_VERSION
 from filing_analyst.jobs.queue import enqueue
 from filing_analyst.jobs.worker import JobContext
 from filing_analyst.sec.client import EdgarClient
-from filing_analyst.sec.submissions import companyfacts_url, document_url, list_filings
+from filing_analyst.sec.submissions import (
+    company_profile,
+    companyfacts_url,
+    document_url,
+    fiscal_year_offset,
+    list_filings,
+)
 from filing_analyst.xbrl.facts import parse_companyfacts, upsert_facts
 
 __all__ = ["PARSER_VERSION", "Deps", "embed_unique", "ingest_company", "ingest_filing", "load_xbrl"]
@@ -30,10 +36,14 @@ __all__ = ["PARSER_VERSION", "Deps", "embed_unique", "ingest_company", "ingest_f
 ALL_STRATEGIES = ("fixed", "section", "section_tables")
 
 UPSERT_COMPANY = text(
-    "insert into companies (cik, ticker, name, sector, fiscal_year_end) "
-    "values (:cik, :ticker, :name, :sector, :fye) on conflict (cik) do update set "
+    "insert into companies (cik, ticker, name, sector, fiscal_year_end, fiscal_year_offset) "
+    "values (:cik, :ticker, :name, :sector, :fye, :offset) on conflict (cik) do update set "
     "ticker = excluded.ticker, name = excluded.name, sector = excluded.sector, "
-    "fiscal_year_end = excluded.fiscal_year_end"
+    "fiscal_year_end = excluded.fiscal_year_end, fiscal_year_offset = excluded.fiscal_year_offset"
+)
+COMPANY_ROW = text(
+    "select ticker::text, cik, name, sector, fiscal_year_end, fiscal_year_offset "
+    "from companies where cik = :cik"
 )
 DROP_STALE_TICKER = text(
     "delete from companies c where c.ticker = :ticker and c.cik <> :cik "
@@ -61,8 +71,35 @@ class Deps:
     strategies: tuple[str, ...] = ALL_STRATEGIES  # default when a job doesn't specify
 
 
-def _company(deps: Deps, cik: str) -> Company:
-    return next(c for c in deps.corpus.companies if c.cik == cik)
+async def _company(deps: Deps, cik: str, payload: dict[str, Any] | None = None) -> Company:
+    """The manifest company; else one added by approval: resolved from SEC on its first job
+    (`new_company` in the payload), then read back from the companies table."""
+    known = next((c for c in deps.corpus.companies if c.cik == cik), None)
+    if known is not None:
+        return known
+    if payload and payload.get("new_company"):
+        name, fye = await company_profile(deps.edgar, cik)
+        offset = fiscal_year_offset(await deps.edgar.get_json(companyfacts_url(cik)), fye)
+        return Company(
+            ticker=str(payload["new_company"]["ticker"]).upper(),
+            cik=cik,
+            name=name,
+            sector="other",
+            fiscal_year_end=fye,
+            fiscal_year_offset=offset,
+        )
+    async with tenant_session(deps.sm, tenant_id=None, user_id=None) as s:
+        row = (await s.execute(COMPANY_ROW, {"cik": cik})).first()
+    if row is None:
+        raise ValueError(f"company {cik} is neither in the manifest nor ingested")
+    return Company(
+        ticker=row.ticker,
+        cik=row.cik,
+        name=row.name,
+        sector=row.sector,
+        fiscal_year_end=row.fiscal_year_end,
+        fiscal_year_offset=row.fiscal_year_offset,
+    )
 
 
 def _strategies(deps: Deps, payload: dict[str, Any]) -> list[str]:
@@ -82,6 +119,7 @@ async def _upsert_company(s: AsyncSession, c: Company) -> None:
             "name": c.name,
             "sector": c.sector,
             "fye": c.fiscal_year_end,
+            "offset": c.fiscal_year_offset,
         },
     )
 
@@ -95,7 +133,7 @@ async def embed_unique(embedder: Embedder, texts: list[str]) -> list[list[float]
 
 
 async def ingest_company(deps: Deps, ctx: JobContext) -> None:
-    company = _company(deps, ctx.payload["cik"])
+    company = await _company(deps, ctx.payload["cik"], ctx.payload)
     years = set(ctx.payload.get("fiscal_years") or deps.corpus.fiscal_years)
     strategies = _strategies(deps, ctx.payload)
     tag = "+".join(strategies)
@@ -143,7 +181,7 @@ async def ingest_company(deps: Deps, ctx: JobContext) -> None:
 
 async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
     p: dict[str, Any] = ctx.payload
-    company = _company(deps, p["cik"])
+    company = await _company(deps, p["cik"], p)
     strategies = _strategies(deps, p)
     url = document_url(company.cik, p["accession"], p["primary_document"])
     raw = await deps.edgar.get_bytes(url)
@@ -239,7 +277,7 @@ async def ingest_filing(deps: Deps, ctx: JobContext) -> None:
 
 
 async def load_xbrl(deps: Deps, ctx: JobContext) -> None:
-    company = _company(deps, ctx.payload["cik"])
+    company = await _company(deps, ctx.payload["cik"], ctx.payload)
     async with tenant_session(deps.sm, tenant_id=None, user_id=None) as s:
         await _upsert_company(s, company)
     body = await deps.edgar.get_json(companyfacts_url(company.cik))

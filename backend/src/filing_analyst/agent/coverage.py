@@ -1,0 +1,56 @@
+"""Is a company in the corpus, a valid SEC registrant we haven't ingested, or unknown? (spec 8.2)
+
+The agent checks this before answering about a company: it never answers a question about an
+uncovered company from guesswork. A registrant that isn't ingested gets an `ingest_company`
+proposal (approval-gated); an unknown name is an abstention.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from filing_analyst.db.tenant import tenant_session
+from filing_analyst.retrieval.filters import ALIASES
+from filing_analyst.sec.submissions import DAY_S, TICKERS_URL
+
+CoverageStatus = Literal["in_corpus", "registrant_not_ingested", "unknown"]
+IN_CORPUS = text("select ticker::text, cik, name from companies")
+
+
+class JsonSource(Protocol):
+    async def get_json(self, url: str, *, ttl_s: float | None = None) -> Any: ...
+
+
+@dataclass(frozen=True)
+class CoverageResult:
+    status: CoverageStatus
+    ticker: str | None = None
+    cik: str | None = None
+    name: str | None = None
+
+
+class Coverage:
+    def __init__(self, sm: async_sessionmaker[AsyncSession], sec: JsonSource | None) -> None:
+        self._sm, self._sec = sm, sec
+
+    async def resolve(self, name_or_ticker: str) -> CoverageResult:
+        q = name_or_ticker.strip()
+        key = q.upper()
+        async with tenant_session(self._sm, tenant_id=None, user_id=None) as s:
+            rows = (await s.execute(IN_CORPUS)).all()
+        for r in rows:
+            aliases = ALIASES.get(r.ticker, ())
+            if key == r.ticker.upper() or q.lower() in (r.name.lower(), *aliases):
+                return CoverageResult("in_corpus", r.ticker, r.cik, r.name)
+        if self._sec is None:
+            return CoverageResult("unknown")
+        index = await self._sec.get_json(TICKERS_URL, ttl_s=DAY_S)
+        for row in index.values():
+            if key == str(row["ticker"]).upper() or q.lower() == str(row["title"]).lower():
+                cik = f"{int(row['cik_str']):010d}"
+                return CoverageResult(
+                    "registrant_not_ingested", row["ticker"].upper(), cik, row["title"]
+                )
+        return CoverageResult("unknown")

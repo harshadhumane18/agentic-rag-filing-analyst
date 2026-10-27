@@ -1,0 +1,31 @@
+"""Everything the agent's nodes and tools need, built once per process."""
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from filing_analyst.agent.calc_client import CalcClient
+from filing_analyst.agent.nli import NliModel
+from filing_analyst.agent.state import Budgets
+from filing_analyst.llm.protocols import ChatClient
+from filing_analyst.retrieval.retriever import Retriever
+from filing_analyst.xbrl.facts import FinancialFacts
+
+if TYPE_CHECKING:
+    from filing_analyst.agent.coverage import Coverage
+    from filing_analyst.agent.tools.registry import Registry
+
+
+@dataclass(frozen=True)
+class AgentDeps:
+    llm: ChatClient
+    sm_app: async_sessionmaker[AsyncSession]
+    retriever: Retriever
+    facts: FinancialFacts
+    calc: CalcClient
+    nli: NliModel
+    coverage: "Coverage"
+    registry: "Registry"
+    budgets: Budgets = Budgets()
+    chat_kwargs: dict[str, Any] = field(default_factory=dict)  # eval pins

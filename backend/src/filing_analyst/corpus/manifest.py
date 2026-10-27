@@ -6,7 +6,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-Sector = Literal["big_tech", "banks", "retail", "energy"]
+Sector = Literal["big_tech", "banks", "retail", "energy", "other"]  # other: added by approval
 CORPUS_FORMS = frozenset({"10-K", "10-Q", "10-K/A", "10-Q/A"})
 CORPUS_FISCAL_YEARS = range(2022, 2025)
 
