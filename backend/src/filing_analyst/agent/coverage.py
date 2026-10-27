@@ -48,7 +48,12 @@ class Coverage:
             return CoverageResult("unknown")
         index = await self._sec.get_json(TICKERS_URL, ttl_s=DAY_S)
         for row in index.values():
-            if key == str(row["ticker"]).upper() or q.lower() == str(row["title"]).lower():
+            title = str(row["title"]).lower()
+            if (
+                key == str(row["ticker"]).upper()
+                or title in (q.lower(),)
+                or title.startswith(q.lower() + " ")
+            ):  # "Ford" matches "FORD MOTOR CO"
                 cik = f"{int(row['cik_str']):010d}"
                 return CoverageResult(
                     "registrant_not_ingested", row["ticker"].upper(), cik, row["title"]

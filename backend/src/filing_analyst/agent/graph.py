@@ -7,6 +7,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from filing_analyst.agent.approvals import make_approval_nodes
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.nodes import Emit, make_nodes
 from filing_analyst.agent.state import AgentState
@@ -36,10 +37,6 @@ def _abstain_or(target: str) -> Any:
     return route
 
 
-async def _approval_placeholder(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-    return {"abstain_reason": "this action needs human approval"}
-
-
 def build_graph(
     deps: AgentDeps, checkpointer: BaseCheckpointSaver[Any] | None
 ) -> CompiledStateGraph[AgentState, Any, AgentState, AgentState]:
@@ -47,14 +44,21 @@ def build_graph(
     g: StateGraph[AgentState, Any, AgentState, AgentState] = StateGraph(AgentState)
     for name, fn in nodes.items():
         g.add_node(name, fn)
-    g.add_node("approval", _approval_placeholder)
+    for name, fn in make_approval_nodes(deps).items():
+        g.add_node(name, fn)
     g.add_edge(START, "input_guard")
     g.add_conditional_edges("input_guard", _abstain_or("contextualize"))
     g.add_edge("contextualize", "plan")
     g.add_conditional_edges("plan", _abstain_or("act"))
     g.add_conditional_edges("act", lambda s: s.get("route", "answer"))
-    g.add_conditional_edges("tools", lambda s: s.get("route", "act"))
-    g.add_conditional_edges("approval", _abstain_or("act"))
+    g.add_conditional_edges(
+        "tools",
+        lambda s: {"approval": "request_approval"}.get(
+            s.get("route", "act"), s.get("route", "act")
+        ),
+    )
+    g.add_conditional_edges("request_approval", _abstain_or("await_approval"))
+    g.add_edge("await_approval", "abstain")
     g.add_conditional_edges("answer", _abstain_or("verify"))
     g.add_conditional_edges("verify", _abstain_or("respond"))
     g.add_edge("respond", END)

@@ -39,6 +39,17 @@ ADVICE = re.compile(
     re.I,
 )
 
+OUTCOME_MESSAGES = {
+    "advice": "I can't give investment advice (buy, sell or hold). I can explain what the "
+    "filings say about the company's results and risks.",
+    "not_in_corpus": "I couldn't find that company among SEC registrants, so I can't answer.",
+    "approval_requested": "That company isn't covered yet. I've asked your team admin to approve "
+    "adding it; ask again once it's ingested.",
+    "ingestion_started": "Ingestion has started. Ask again once it finishes and I'll answer "
+    "from the new filings.",
+    "ingestion_not_approved": "Adding that company wasn't approved, so I can't answer about it.",
+}
+
 ACT_SYSTEM = (
     "You are a financial research agent over SEC filings (10-K/10-Q text and tables), exact "
     "XBRL facts, and the asking team's private notes. Gather evidence with the tools, then reply "
@@ -302,7 +313,10 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
     async def abstain(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         reason = state.get("abstain_reason") or "insufficient evidence"
         await _emit(config, "abstain", reason=reason)
-        return {"answer": Answer.abstain(reason).model_dump(mode="json")}
+        final = Answer.abstain(reason)
+        if reason in OUTCOME_MESSAGES:
+            final = final.model_copy(update={"answer_markdown": OUTCOME_MESSAGES[reason]})
+        return {"answer": final.model_dump(mode="json")}
 
     return {
         "input_guard": input_guard,

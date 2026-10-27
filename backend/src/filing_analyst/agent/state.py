@@ -57,6 +57,7 @@ class AgentState(TypedDict, total=False):
     eval_mode: bool
     uncovered: str | None  # ticker of a registrant that isn't ingested yet
     pending: dict[str, Any] | None  # a side-effect tool call awaiting approval
+    approval_id: str | None
     route: str
     abstain_reason: str | None
 
