@@ -43,6 +43,9 @@ class ChatRequest(_Frozen):
     response_format: Literal["json_object"] | None = None
     temperature: float = 0.0
     max_tokens: int | None = None
+    # Reasoning models (gpt-oss) count hidden reasoning against max_tokens: "low" keeps short
+    # structured outputs from being truncated. Sent only to providers that accept it.
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
 
 
 class Usage(_Frozen):

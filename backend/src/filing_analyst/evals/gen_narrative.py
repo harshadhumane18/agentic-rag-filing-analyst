@@ -79,6 +79,7 @@ async def _json(client: ChatClient, system: str, user: str, role: str) -> dict[s
         messages=[Message(role="system", content=system), Message(role="user", content=user)],
         response_format="json_object",
         max_tokens=600,
+        reasoning_effort="low",
     )
     resp = await client.chat(req, role=role, data_class=DataClass.PUBLIC)
     try:

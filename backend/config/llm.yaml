@@ -10,10 +10,12 @@ providers:
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     allows_private: true          # terms say API data is not used for training — cite in ADR-0003
+    reasoning_effort: true        # gpt-oss: hidden reasoning counts against max_tokens
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     allows_private: false         # free tier may use prompts to improve products
+    reasoning_effort: true        # OpenAI-compat maps it to the thinking budget
   openrouter:
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY

@@ -88,6 +88,7 @@ async def judge_answer(
         ],
         response_format="json_object",
         max_tokens=400,
+        reasoning_effort="low",
     )
     resp = await client.chat(req, role=role, data_class=dc, **(chat_kwargs or {}))
     try:

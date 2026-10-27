@@ -18,6 +18,7 @@ class ProviderConfig(_Frozen):
     allows_private: bool
     timeout_s: float = Field(default=60.0, gt=0)
     max_attempts: int = Field(default=2, ge=1)
+    reasoning_effort: bool = False  # accepts the `reasoning_effort` request field
 
 
 class RouteConfig(_Frozen):

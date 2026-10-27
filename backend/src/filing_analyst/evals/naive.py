@@ -140,6 +140,7 @@ class NaivePipeline:
             ],
             response_format="json_object",
             max_tokens=800,
+            reasoning_effort="low",
         )
         resp = await self._llm.chat(
             req,
