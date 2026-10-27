@@ -15,6 +15,21 @@ It's built as a production-grade system:
 >
 > See the [roadmap](docs/superpowers/plans/2026-10-23-roadmap.md) for M2–M8.
 
+## Retrieval benchmark (M3)
+
+What each retrieval stage buys, on the v1 golden set (n=112 questions with gold evidence, k=10, CPU). The defaults follow a rule fixed before measuring (ADR-0008).
+
+| Stage | hit@10 [95% CI] | p95 latency | Default |
+|---|---|---:|:-:|
+| Vector search only | 0.14 [0.09, 0.22] | 49 ms | |
+| + company/year/section filters | **0.29** [0.22, 0.38] | 39 ms | ✅ |
+| + keyword search (RRF) | 0.29 [0.22, 0.38] | 337 ms | |
+| + MiniLM reranker | 0.31 [0.23, 0.40] | 1.2 s | |
+| + bge-reranker-base | 0.38 [0.30, 0.48] | 6.8 s | (too slow on CPU) |
+| + query rewriting (rules / LLM) | 0.30 [0.23, 0.39] | 1.3 s / 5.5 s | |
+
+Metadata filters double recall at no latency cost. The stronger reranker is the next gain if a GPU makes it affordable. Full table: [benchmark report](docs/reports/eval/2026-10-27-retrieval-benchmark.md). Chunking choice: [ADR-0007](docs/adr/0007-chunking-strategy.md).
+
 ## Quickstart
 
 Requires Docker and `make`. For running tests outside Docker: Python 3.12 + [uv](https://docs.astral.sh/uv/).

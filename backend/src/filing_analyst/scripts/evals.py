@@ -219,9 +219,8 @@ async def run(
         if pipeline_name == "naive":
             pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
         elif pipeline_name == "hybrid":
-            rcfg = (
-                load_retrieval_config(retrieval_config) if retrieval_config else RetrievalConfig()
-            )
+            # defaults chosen by the M3 benchmark (ADR-0008)
+            rcfg = load_retrieval_config(retrieval_config or CONFIG / "retrieval.yaml")
             reranker: Reranker = (
                 CrossEncoderReranker(rcfg.rerank_model, s.data_dir / "models", s.embedding_threads)
                 if rcfg.rerank
