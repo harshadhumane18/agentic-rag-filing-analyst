@@ -54,7 +54,7 @@ class Scripted:
         system = req.messages[0].content or ""
         if system.startswith("Plan the research"):
             return reply(PLAN)
-        if system.startswith("Answer the question"):
+        if '"answer": str' in system:  # the answer step's JSON contract, not its wording
             return reply(ANSWER)
         if req.messages[-1].role == "tool":
             return reply("done")
