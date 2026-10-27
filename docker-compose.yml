@@ -31,6 +31,7 @@ services:
     restart: "no"
 
   api:
+    networks: [default, sandbox]
     image: filing-analyst-backend:local
     env_file: .env
     environment:
@@ -56,7 +57,28 @@ services:
       retries: 20
     stop_grace_period: 30s
 
+  calc:  # calculator sandbox (spec 11.3): no egress, read-only, non-root, capped resources
+    build:
+      context: ./backend
+      dockerfile: calc/Dockerfile
+    image: filing-analyst-calc:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    networks: [sandbox]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   worker:
+    networks: [default, sandbox]
     image: filing-analyst-backend:local
     command: ["python", "-m", "filing_analyst.jobs.worker"]
     env_file: .env
@@ -87,6 +109,10 @@ services:
     profiles: ["ollama"]
     volumes:
       - ollama:/root/.ollama
+
+networks:
+  sandbox:
+    internal: true  # no route to the internet
 
 volumes:
   worker-data:
