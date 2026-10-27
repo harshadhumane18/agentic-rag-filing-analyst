@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.corpus.manifest import Corpus
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import Question, SectionLocator, TextExpected
+from filing_analyst.llm.errors import ErrorKind, ProviderError
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import ChatRequest, DataClass, Message
 
@@ -81,7 +82,14 @@ async def _json(client: ChatClient, system: str, user: str, role: str) -> dict[s
         max_tokens=600,
         reasoning_effort="low",
     )
-    resp = await client.chat(req, role=role, data_class=DataClass.PUBLIC)
+    try:
+        resp = await client.chat(req, role=role, data_class=DataClass.PUBLIC)
+    except ProviderError as exc:
+        # Groq validates JSON mode server-side: a malformed draft is a rejected draft, not an
+        # outage. Anything else (rate limits, all providers down) still stops the run.
+        if exc.kind is ErrorKind.BAD_REQUEST and exc.detail == "json_validate_failed":
+            return None
+        raise
     try:
         data = json.loads(resp.content or "")
     except ValueError:

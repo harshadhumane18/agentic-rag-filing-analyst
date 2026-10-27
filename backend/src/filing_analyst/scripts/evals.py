@@ -4,6 +4,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   generate-templates                      write unanswerable + team-note golden questions
   generate-numeric                        write XBRL-templated lookup/calculation/comparison
   generate-narrative                      draft, filter and freeze narrative questions (Groq)
+  generate-smoke                          write the smoke set's AAPL FY2024 numeric questions
   run --tier T [--pipeline naive] [--run-id ID] [--max N]   run or resume an eval
   report --run-id ID                      print the markdown report for a run
 """
@@ -68,6 +69,26 @@ async def generate_numeric_cmd() -> int:
         k: sum(q.type == k for q in questions) for k in ("lookup", "calculation", "comparison")
     }
     print(f"wrote numeric questions to {out}: {counts}")
+    return 0
+
+
+async def generate_smoke_cmd() -> int:
+    from filing_analyst.corpus.manifest import load_concepts
+    from filing_analyst.evals.gen_numeric import generate_smoke_numeric
+    from filing_analyst.xbrl.facts import FinancialFacts
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    aapl = next(c for c in load_corpus(CONFIG / "corpus.yaml").companies if c.ticker == "AAPL")
+    try:
+        facts = FinancialFacts(make_sessionmaker(engine), load_concepts(CONFIG / "concepts.yaml"))
+        questions = await generate_smoke_numeric(facts, aapl)
+    finally:
+        await engine.dispose()
+    write_jsonl(GOLDEN_ROOT / VERSION / "smoke_numeric.jsonl", questions)
+    print(f"wrote {len(questions)} smoke numeric questions: {[q.id for q in questions]}")
     return 0
 
 
@@ -204,6 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-templates")
     sub.add_parser("generate-numeric")
     sub.add_parser("generate-narrative")
+    sub.add_parser("generate-smoke")
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
     r.add_argument("--pipeline", default="naive")
@@ -222,6 +244,8 @@ def main() -> None:
         sys.exit(asyncio.run(generate_numeric_cmd()))
     if args.cmd == "generate-narrative":
         sys.exit(asyncio.run(generate_narrative_cmd()))
+    if args.cmd == "generate-smoke":
+        sys.exit(asyncio.run(generate_smoke_cmd()))
     if args.cmd == "run":
         sys.exit(asyncio.run(run(args.tier, args.pipeline, args.run_id, args.max)))
     sys.exit(asyncio.run(report(args.run_id)))

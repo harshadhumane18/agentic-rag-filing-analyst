@@ -117,3 +117,14 @@ async def test_expected_accepts_as_reported_and_latest_when_unspecified() -> Non
     for q in lookups:
         assert isinstance(q.expected, NumericExpected) and q.expected.basis == "either"
         assert Decimal(1) in q.expected.alt_values
+
+
+async def test_smoke_numeric_targets_one_company_fiscal_2024() -> None:
+    from filing_analyst.evals.gen_numeric import generate_smoke_numeric
+
+    aapl = next(c for c in CORPUS.companies if c.ticker == "AAPL")
+    qs = await generate_smoke_numeric(FakeFacts(), aapl)
+    assert Counter(q.type for q in qs) == {"lookup": 6, "calculation": 4}
+    assert all(q.id.split("-")[1].startswith("9") and q.tickers == ["AAPL"] for q in qs)
+    assert {q.fiscal_year for q in qs if q.type == "lookup"} == {2024}
+    assert qs == await generate_smoke_numeric(FakeFacts(), aapl)

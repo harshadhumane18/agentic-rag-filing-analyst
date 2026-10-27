@@ -103,3 +103,20 @@ async def test_change_questions_carry_both_sections() -> None:
     )  # type: ignore[arg-type]
     assert [e.accession for e in qs[0].evidence] == ["acc-1", "acc-p"]  # type: ignore[union-attr]
     assert qs[0].meta["kind"] == "change"
+
+
+async def test_invalid_json_from_provider_rejects_only_that_draft() -> None:
+    from filing_analyst.llm.errors import ErrorKind, ProviderError
+
+    class FlakyLlm(ScriptedLlm):
+        async def chat(self, req: Any, **kw: Any) -> ChatResponse:
+            if not self.calls:
+                self.calls.append(kw["role"])
+                raise ProviderError(
+                    "groq", ErrorKind.BAD_REQUEST, 400, detail="json_validate_failed"
+                )
+            return await super().chat(req, **kw)
+
+    samples = [sample(i, s) for s in ("big_tech", "banks", "retail", "energy") for i in range(2)]
+    qs = await build_narrative(FlakyLlm([]), samples, target=4, per_sector=1)  # type: ignore[arg-type]
+    assert len(qs) == 4

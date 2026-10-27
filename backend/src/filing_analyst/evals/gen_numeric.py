@@ -277,3 +277,57 @@ async def generate_numeric(facts: FactSource, corpus: Corpus, seed: int = 7) -> 
             for i, d in enumerate(items, start=1)
         ]
     return out
+
+
+async def generate_smoke_numeric(facts: FactSource, company: Company) -> list[Question]:
+    """The CI smoke set's numeric questions (ids 9xx): one company's fiscal 2024 10-K, 6 lookups
+    and 4 calculations, answerable from the mini-corpus fixture filings."""
+    drafts: list[Draft] = []
+    for m in LOOKUP_METRICS:
+        got = await _both(facts, company, [(m, 2024, "FY")])
+        if got is None:
+            continue
+        (lt,), (ar,) = got
+        drafts.append(
+            {
+                "type": "lookup",
+                "question": f"What was {company.name}'s {LABEL[m]} for fiscal 2024?",
+                "tickers": [company.ticker],
+                "fiscal_year": 2024,
+                "fiscal_period": "FY",
+                "expected": _expected(
+                    lt.value, ar.value, "USD/share" if m == "eps_diluted" else "USD"
+                ),
+                "evidence": _locators(company, [lt]),
+                "meta": {"template": "lookup", "metric": m},
+            }
+        )
+    fy24, fy23 = _calc_templates(company, 0), _calc_templates(company, 1)
+    for name, question, inputs, fn, unit, metric in (fy24[0], fy24[2], fy24[3], fy23[0]):
+        calc = await _both(facts, company, inputs)
+        if calc is None:
+            continue
+        latest, reported = calc
+        drafts.append(
+            {
+                "type": "calculation",
+                "question": question,
+                "tickers": [company.ticker],
+                "fiscal_year": inputs[0][1],
+                "fiscal_period": "FY",
+                "expected": _expected(
+                    fn([r.value for r in latest]), fn([r.value for r in reported]), unit
+                ),
+                "evidence": _locators(company, latest),
+                "meta": {"template": name, "metric": metric},
+            }
+        )
+    counters: dict[str, int] = {}
+    out = []
+    for d in drafts:
+        counters[d["type"]] = counters.get(d["type"], 0) + 1
+        out.append(
+            # ids 9xx: reserved for the smoke set, clear of the generated 001-024
+            Question.model_validate({"id": f"{d['type']}-{900 + counters[d['type']]}", **d})
+        )
+    return out
