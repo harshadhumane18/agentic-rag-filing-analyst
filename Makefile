@@ -2,6 +2,8 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 BACKEND := backend
 ENV_FILE := .env
+# Batch LLM jobs wait out free-tier per-minute limits (Groq: 8K tokens/min) instead of failing over.
+BATCH_RETRY_WAIT_S := 65
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -53,13 +55,13 @@ eval-retrieval: ## Retrieval-only eval (no LLM)
 	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier retrieval
 
 eval-record-smoke: ## Record smoke-gate LLM fixtures + baseline (real providers, keys from .env)
-	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
 
 eval-smoke: ## Smoke eval (20 questions)
-	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier smoke
+	docker compose run --rm -e FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) worker python -m filing_analyst.scripts.evals run --tier smoke
 
 eval-full: ## Full eval; resume with RUN=<id>
-	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier full $(if $(RUN),--run-id $(RUN),)
+	docker compose run --rm -e FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) worker python -m filing_analyst.scripts.evals run --tier full $(if $(RUN),--run-id $(RUN),)
 
 eval-report: ## Write the report for RUN=<id> to docs/reports/eval/
 	mkdir -p docs/reports/eval && docker compose run --rm -T worker python -m filing_analyst.scripts.evals report --run-id $(RUN) > docs/reports/eval/$(shell date +%F)-$(RUN).md

@@ -11,6 +11,7 @@ providers:
     api_key_env: GROQ_API_KEY
     allows_private: true          # terms say API data is not used for training — cite in ADR-0003
     reasoning_effort: true        # gpt-oss: hidden reasoning counts against max_tokens
+    max_attempts: 3               # free tier: 8K tokens/min, so batch jobs hit short 429s
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
