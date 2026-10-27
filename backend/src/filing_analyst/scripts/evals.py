@@ -12,6 +12,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   report --run-id ID                      print the markdown report for a run
   benchmark [--rows 1,2,...]              M3 retrieval grid + chunking-strategy comparison
   followups [--model PROVIDER/MODEL]      M7 follow-up rewriting eval (markdown to stdout)
+  failures --run-id ID                    failure analysis of a run (markdown to stdout)
 """
 
 import argparse
@@ -387,6 +388,44 @@ async def report(run_id: str) -> int:
     return 0
 
 
+async def failures_cmd(run_id: str) -> int:
+    from filing_analyst.evals.failures import analyse, render
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
+            run_row = (
+                await ses.execute(
+                    text("select pipeline, tier, pins from eval_runs where id = :r"),
+                    {"r": run_id},
+                )
+            ).one()
+            rows = (
+                (
+                    await ses.execute(
+                        text(
+                            "select question_id, scores, output from eval_results "
+                            "where run_id = :r order by question_id"
+                        ),
+                        {"r": run_id},
+                    )
+                )
+                .mappings()
+                .all()
+            )
+    finally:
+        await engine.dispose()
+    pins = run_row.pins or {}
+    models = ", ".join(f"{k}: {v['provider']}/{v['model']}" for k, v in sorted(pins.items()))
+    run_info = {"id": run_id, "pipeline": run_row.pipeline, "tier": run_row.tier}
+    failures = analyse(load_golden(VERSION), [dict(r) for r in rows])
+    sys.stdout.write(render(failures, len(rows), {**run_info, "models": models or "auto"}))
+    return 0
+
+
 async def followups_cmd(model: str | None) -> int:
     from filing_analyst.evals.followups import render, run_followups
 
@@ -413,6 +452,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-numeric")
     sub.add_parser("generate-narrative")
     sub.add_parser("generate-smoke")
+    fa = sub.add_parser("failures")
+    fa.add_argument("--run-id", required=True)
     fu = sub.add_parser("followups")
     fu.add_argument("--model", help="PROVIDER/MODEL (default: the fast role's first route)")
     r = sub.add_parser("run")
@@ -452,6 +493,8 @@ def main() -> None:
                 )
             )
         )
+    if args.cmd == "failures":
+        sys.exit(asyncio.run(failures_cmd(args.run_id)))
     if args.cmd == "followups":
         sys.exit(asyncio.run(followups_cmd(args.model)))
     if args.cmd == "benchmark":

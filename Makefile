@@ -92,3 +92,6 @@ security-report: ## Run the security suites (CALC_CONTAINER=1 also checks the li
 
 eval-followups: ## Follow-up rewriting eval (M7); MODEL=ollama/qwen2.5:7b-instruct to pin a model
 	mkdir -p docs/reports/eval && docker compose run --rm -T worker python -m filing_analyst.scripts.evals followups $(if $(MODEL),--model $(MODEL),) > docs/reports/eval/followups.md
+
+eval-failures: ## Failure analysis of eval RUN=<id> → docs/reports/eval/failure-analysis.md
+	docker compose run --rm -T worker python -m filing_analyst.scripts.evals failures --run-id $(RUN) > docs/reports/eval/failure-analysis.md
