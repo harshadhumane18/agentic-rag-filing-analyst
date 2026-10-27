@@ -14,6 +14,9 @@ web-dev: ## Run the frontend in dev mode against the local API (http://localhost
 web-test: ## Frontend lint, typecheck and unit tests
 	cd frontend && npm run lint && npm run typecheck && npm test
 
+e2e: ## Browser smoke test against the running stack (needs make up; uses the seeded demo password)
+	set -a; source $(ENV_FILE); set +a; cd frontend && E2E_PASSWORD=$$SEED_DEMO_PASSWORD npx playwright test
+
 up-gpu: ## Like `up`, but the ingestion worker embeds on the NVIDIA GPU
 	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker
 

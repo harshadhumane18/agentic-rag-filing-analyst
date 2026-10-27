@@ -9,7 +9,7 @@ It's built as a production-grade system:
 - resilient free-tier LLM routing
 - full observability
 
-> **Status:** M0 (foundations), M1 (ingestion + XBRL), M2 (evaluation), M3 (retrieval) and M4 (agent, verified answers, streaming API, MCP) are built:
+> **Status:** M0 (foundations), M1 (ingestion + XBRL), M2 (evaluation), M3 (retrieval), M4 (agent, verified answers, streaming API, MCP) and M5 (web app) are built:
 > - **M0:** tenancy and RLS, auth, the resilient LLM client, the one-command stack, CI
 > - **M1:** SEC filings parsed into Item sections and structured tables, XBRL facts normalized to fiscal periods and versioned by filing, 3 chunking strategies with CPU (or opt-in GPU) embeddings, a Postgres job queue, team-private notes
 >
@@ -47,6 +47,21 @@ The agent's exact fact lookups, sandboxed calculations and claim verification ar
 - **Narrative answers** trail hybrid, because unsupported prose is removed rather than shown.
 
 Details: [agent vs baselines](docs/reports/eval/2026-10-27-agent-vs-baselines.md), [hybrid vs naive](docs/reports/eval/2026-10-27-hybrid-vs-naive.md).
+
+## Use the app
+
+```bash
+make up            # db, api, worker, calculator sandbox, web; seeds demo teams and notes
+make ollama-gpu    # optional: a local LLM on the GPU (free, private, used as a fallback)
+open http://localhost:3000
+```
+
+Sign in as `ada@northwind.test` (Northwind admin) or `linus@contoso.test` (Contoso analyst) with `SEED_DEMO_PASSWORD` from `.env`; `mo@multi.test` belongs to both teams and gets a team picker. Then:
+- **Chat:** ask about a covered company. The right-hand panel streams the agent's plan, tool calls and verification live; every `[n]` opens the exact passage or XBRL fact it came from.
+- **Notes:** upload private team notes (company and year are suggested, then confirmed). Other teams never see them.
+- **Team, Review:** members and API keys (for the MCP server at `/mcp`); the 20-answer human spot check.
+
+`make e2e` runs a Playwright browser test of that flow against the running stack.
 
 ## Quickstart
 
