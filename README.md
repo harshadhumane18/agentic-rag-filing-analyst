@@ -54,7 +54,7 @@ Every guard is measured, not just present. Full numbers: [docs/reports/security.
 
 | Check | Result |
 |---|---|
-| Cross-team leak probes (API, agent, tools, MCP) | **22 probes, 0 leaks**, with a positive control |
+| Cross-team and cross-user leak probes (API, agent, tools, MCP, memory) | **28 probes, 0 leaks**, with positive controls |
 | Injection / advice / out-of-scope guards (in-sample) | 100% blocked (n = 35 / 30 / 35) |
 | False positives on legitimate questions | 0 / 182 (95% CI 0–2.1%) |
 | Held-out `deepset/prompt-injections` attacks | 98% blocked overall; the injection patterns alone catch 9.5% (the scope guard catches the rest) |
