@@ -85,3 +85,6 @@ eval-retrieval-latency: ## Retrieval latency budget (p95 < 1.5 s) — run on an 
 security-report: ## Run the security suites (CALC_CONTAINER=1 also checks the live calc container) and write docs/reports/security.md
 	cd backend && SECURITY_RESULTS=/tmp/fa-security-probes.json uv run pytest -q tests/security
 	cd backend && uv run python -m filing_analyst.scripts.security report --probes /tmp/fa-security-probes.json > ../docs/reports/security.md
+
+eval-followups: ## Follow-up rewriting eval (M7); MODEL=ollama/qwen2.5:7b-instruct to pin a model
+	mkdir -p docs/reports/eval && docker compose run --rm -T worker python -m filing_analyst.scripts.evals followups $(if $(MODEL),--model $(MODEL),) > docs/reports/eval/followups.md

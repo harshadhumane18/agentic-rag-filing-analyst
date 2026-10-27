@@ -145,6 +145,33 @@ def _json(content: str | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def render_turns(turns: list[dict[str, str]]) -> str:
+    return "\n".join(
+        f'<turn role="{t["role"]}">{html.escape(t["content"][:1500], quote=False)}</turn>'
+        for t in turns
+    )
+
+
+def rewrite_request(question: str, history: str) -> ChatRequest:
+    return ChatRequest(
+        messages=[
+            Message(role="system", content=REWRITE_SYSTEM),
+            Message(
+                role="user", content=f"Conversation:\n{history}\n\nLatest question: {question}"
+            ),
+        ],
+        response_format="json_object",
+        max_tokens=300,
+        reasoning_effort="low",
+    )
+
+
+def parse_rewrite(content: str | None, question: str) -> str:
+    rewritten = str((_json(content) or {}).get("question") or "").strip()
+    ok = 0 < len(rewritten) <= 1_000 and not is_injection(rewritten)
+    return rewritten if ok else question
+
+
 def _render_evidence(evidence: list[Evidence]) -> str:
     """Untrusted data in tags; the text is escaped so a passage can't close its wrapper or
     open a new one (e.g. a planted '</evidence>' followed by instructions)."""
@@ -180,10 +207,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
 
     async def contextualize(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         turns = state.get("history", [])  # already within the context budget
-        history = "\n".join(
-            f'<turn role="{t["role"]}">{html.escape(t["content"][:1500], quote=False)}</turn>'
-            for t in turns
-        )
+        history = render_turns(turns)
         question, update = state["question"], {}
         if history:
             question, spent = await _rewrite(state, config, history)
@@ -209,22 +233,8 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         state: AgentState, config: RunnableConfig, history: str
     ) -> tuple[str, dict[str, float]]:
         """The follow-up as a standalone question; the original if the rewrite is unusable."""
-        req = ChatRequest(
-            messages=[
-                Message(role="system", content=REWRITE_SYSTEM),
-                Message(
-                    role="user",
-                    content=f"Conversation:\n{history}\n\nLatest question: {state['question']}",
-                ),
-            ],
-            response_format="json_object",
-            max_tokens=300,
-            reasoning_effort="low",
-        )
-        resp = await _chat(deps, config, req, role="fast")
-        rewritten = str((_json(resp.content) or {}).get("question") or "").strip()
-        ok = 0 < len(rewritten) <= 1_000 and not is_injection(rewritten)
-        return (rewritten if ok else state["question"]), _spent(state, resp)
+        resp = await _chat(deps, config, rewrite_request(state["question"], history), role="fast")
+        return parse_rewrite(resp.content, state["question"]), _spent(state, resp)
 
     async def plan(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         req = ChatRequest(

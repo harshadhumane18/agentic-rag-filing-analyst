@@ -11,6 +11,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
                                           run or resume an eval
   report --run-id ID                      print the markdown report for a run
   benchmark [--rows 1,2,...]              M3 retrieval grid + chunking-strategy comparison
+  followups [--model PROVIDER/MODEL]      M7 follow-up rewriting eval (markdown to stdout)
 """
 
 import argparse
@@ -386,6 +387,25 @@ async def report(run_id: str) -> int:
     return 0
 
 
+async def followups_cmd(model: str | None) -> int:
+    from filing_analyst.evals.followups import render, run_followups
+
+    s = get_settings()
+    engine = make_engine(s.db_app_url.get_secret_value())
+    llm = build_llm_client(s, make_sessionmaker(engine))
+    pin = None
+    if model:
+        provider, _, name = model.partition("/")
+        pin = RouteConfig(provider=provider, model=name)
+    try:
+        results = await run_followups(llm, pin)
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+    sys.stdout.write(render(results, model or "auto (fast role)"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.evals")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -393,6 +413,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-numeric")
     sub.add_parser("generate-narrative")
     sub.add_parser("generate-smoke")
+    fu = sub.add_parser("followups")
+    fu.add_argument("--model", help="PROVIDER/MODEL (default: the fast role's first route)")
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["retrieval", "smoke", "full"], required=True)
     r.add_argument("--pipeline", choices=["naive", "hybrid", "agent"], default="naive")
@@ -430,6 +452,8 @@ def main() -> None:
                 )
             )
         )
+    if args.cmd == "followups":
+        sys.exit(asyncio.run(followups_cmd(args.model)))
     if args.cmd == "benchmark":
         sys.exit(asyncio.run(benchmark(args.rows.split(",") if args.rows else None)))
     sys.exit(asyncio.run(report(args.run_id)))
