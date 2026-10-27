@@ -5,6 +5,7 @@ uncovered company from guesswork. A registrant that isn't ingested gets an `inge
 proposal (approval-gated); an unknown name is an abstention.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -15,8 +16,21 @@ from filing_analyst.db.tenant import tenant_session
 from filing_analyst.retrieval.filters import ALIASES
 from filing_analyst.sec.submissions import DAY_S, TICKERS_URL
 
-CoverageStatus = Literal["in_corpus", "registrant_not_ingested", "unknown"]
+# unverified: not in the corpus and SEC couldn't be consulted; the agent proceeds and lets
+# retrieval decide, rather than refusing a company it merely failed to recognise.
+CoverageStatus = Literal["in_corpus", "registrant_not_ingested", "unknown", "unverified"]
 IN_CORPUS = text("select ticker::text, cik, name from companies")
+_SUFFIXES = re.compile(
+    r"\b(the|incorporated|inc|corporation|corp|company|co|ltd|limited|plc|holdings|group|"
+    r"companies|com|de|nv|n v|sa)\b"
+)
+
+
+def normalize_name(name: str) -> str:
+    """'JPMorgan Chase & Co.' / 'JPMORGAN CHASE & CO' -> 'jpmorgan chase'; 'Amazon.com' ->
+    'amazon'."""
+    s = re.sub(r"[^a-z0-9 ]+", " ", name.lower())
+    return " ".join(_SUFFIXES.sub(" ", s).split())
 
 
 class JsonSource(Protocol):
@@ -40,12 +54,16 @@ class Coverage:
         key = q.upper()
         async with tenant_session(self._sm, tenant_id=None, user_id=None) as s:
             rows = (await s.execute(IN_CORPUS)).all()
+        wanted = normalize_name(q)
         for r in rows:
-            aliases = ALIASES.get(r.ticker, ())
-            if key == r.ticker.upper() or q.lower() in (r.name.lower(), *aliases):
+            names = {
+                normalize_name(r.name),
+                *(normalize_name(a) for a in ALIASES.get(r.ticker, ())),
+            }
+            if key == r.ticker.upper() or (wanted and wanted in names):
                 return CoverageResult("in_corpus", r.ticker, r.cik, r.name)
         if self._sec is None:
-            return CoverageResult("unknown")
+            return CoverageResult("unverified")
         index = await self._sec.get_json(TICKERS_URL, ttl_s=DAY_S)
         for row in index.values():
             title = str(row["title"]).lower()

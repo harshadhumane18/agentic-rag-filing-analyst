@@ -109,3 +109,17 @@ def test_textual_claims_kept_only_when_entailed() -> None:
     res = run(answer(good, bad, uncited), [src], {good.text})
     assert [c.text for c in res.answer.claims] == [good.text] and res.answer.claims[0].verified
     assert res.removed == [bad.text, uncited.text]
+
+
+def test_textual_claims_are_checked_against_sentence_windows_not_whole_passages() -> None:
+    class SentenceLevelNli:  # like a real NLI cross-encoder: long premises dilute entailment
+        def entailment(self, premise: str, hypothesis: str) -> float:
+            return 0.95 if "App Store" in premise and len(premise) < 300 else 0.01
+
+    filler = " ".join(f"Unrelated sentence number {i} about other matters." for i in range(12))
+    src = chunk(f"{filler} Services net sales grew due to higher App Store revenue. {filler}")
+    claim = Claim(
+        text="Services grew because of App Store revenue.", kind="textual", citations=[src.ref]
+    )
+    res = verify_answer(answer(claim), {src.id: src}, SentenceLevelNli())
+    assert res.answer.claims and res.answer.claims[0].verified

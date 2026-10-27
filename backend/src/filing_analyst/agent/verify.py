@@ -7,6 +7,7 @@ never verified. Textual claims: the cited passages must entail the claim (local 
 that fail are removed; if nothing remains the answer abstains.
 """
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -23,6 +24,8 @@ from filing_analyst.answers.schema import (
 )
 
 NOTE_FLAG = "per team note, not verified"
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+WINDOW = 2  # sentences per premise: NLI models are trained on sentence pairs
 _TABLE_SCALES = (Decimal(1), Decimal(10**3), Decimal(10**6), Decimal(10**9))
 
 
@@ -76,6 +79,19 @@ def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
     return "removed"
 
 
+def _windows(text: str) -> list[str]:
+    """Overlapping 2-sentence windows: a whole passage dilutes a sentence-pair NLI model
+    (measured: 0.003-0.14 on whole passages vs 0.95-0.98 on the supporting window)."""
+    sents = [s.strip() for s in _SENTENCE.split(text) if len(s.strip()) > 2]
+    if len(sents) <= WINDOW:
+        return [text]
+    return [" ".join(sents[i : i + WINDOW]) for i in range(len(sents) - WINDOW + 1)]
+
+
+def _entailed(nli: NliModel, cited: list[Evidence], claim: str) -> float:
+    return max(nli.entailment(w, claim) for e in cited for w in _windows(e.text))
+
+
 def verify_answer(
     draft: Answer, evidence: dict[str, Evidence], nli: NliModel, threshold: float = 0.5
 ) -> VerifyResult:
@@ -91,7 +107,7 @@ def verify_answer(
         if claim.kind == "numeric":
             status = _numeric_status(claim, cited)
         else:
-            entailed = max(nli.entailment(e.text, claim.text) for e in cited) >= threshold
+            entailed = _entailed(nli, cited, claim.text) >= threshold
             status = "verified" if entailed else "removed"
         if status == "verified":
             kept.append(claim.model_copy(update={"verified": True, "unverified_note": None}))

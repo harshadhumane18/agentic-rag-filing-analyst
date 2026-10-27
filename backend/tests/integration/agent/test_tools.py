@@ -231,3 +231,36 @@ async def test_calculate_accepts_evidence_ids_as_variables(agent_deps: AgentDeps
         assert res.ok, res.error
         assert abs(res.evidence[0].ref.result - Decimal("31.51")) < Decimal("0.01")  # type: ignore[union-attr]
         assert res.evidence[0].ref.inputs == {"E1": "E1", "E2": "E2"}  # type: ignore[union-attr]
+
+
+async def test_coverage_matches_company_names_as_people_write_them(
+    agent_deps: AgentDeps, worker_sessionmaker: SM
+) -> None:
+    from filing_analyst.agent.coverage import Coverage
+
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        for cik, ticker, name in (
+            ("0000789019", "MSFT", "MICROSOFT CORP"),
+            ("0000019617", "JPM", "JPMORGAN CHASE & CO"),
+            ("0001018724", "AMZN", "AMAZON COM INC"),
+        ):
+            await s.execute(
+                text(
+                    "insert into companies (cik, ticker, name, sector, fiscal_year_end) values (:c, :t, :n, 'big_tech', '1231') on conflict do nothing"
+                ),
+                {"c": cik, "t": ticker, "n": name},
+            )
+    cov = agent_deps.coverage
+    for written, ticker in (
+        ("Microsoft Corp.", "MSFT"),
+        ("MICROSOFT CORP", "MSFT"),
+        ("JPMorgan Chase & Co.", "JPM"),
+        ("Amazon.com", "AMZN"),
+        ("AMAZON COM INC", "AMZN"),
+        ("Apple Inc.", "AAPL"),
+        ("the Apple", "AAPL"),
+    ):
+        got = await cov.resolve(written)
+        assert (got.status, got.ticker) == ("in_corpus", ticker), written
+    offline = Coverage(agent_deps.sm_app, None)  # no SEC lookup available (e.g. evals)
+    assert (await offline.resolve("Some Unlisted Name")).status == "unverified"
