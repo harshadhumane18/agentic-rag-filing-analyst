@@ -30,6 +30,19 @@ What each retrieval stage buys, on the v1 golden set (n=112 questions with gold 
 
 Metadata filters double recall at no latency cost. The stronger reranker is the next gain if a GPU makes it affordable. Full table: [benchmark report](docs/reports/eval/2026-10-27-retrieval-benchmark.md). Chunking choice: [ADR-0007](docs/adr/0007-chunking-strategy.md).
 
+## Answer quality (M2 baseline → M3 hybrid)
+
+Full tier, 143 golden questions. Answers came from a local 7B model (`qwen2.5:7b-instruct`, GPU) because the production model's free daily quota was used up; grading uses code first and an LLM judge after ([ADR-0006](docs/adr/0006-evaluation-design.md)).
+
+| | Naive | Hybrid |
+|---|---|---|
+| Retrieval hit@10 | 0.11 [0.06, 0.18] | **0.26 [0.19, 0.35]** |
+| Correct | 0.27 [0.21, 0.35] | 0.34 [0.26, 0.42] |
+| Calculation / comparison correct | 0.00 / 0.00 | 0.00 / 0.00 |
+| Cross-team leaks | 0 | 0 |
+
+Retrieval clearly improves. Calculations stay at zero without tools: that's what the M4 agent's sandboxed `calculate` and fact lookups are for. Details: [hybrid vs naive](docs/reports/eval/2026-10-27-hybrid-vs-naive.md).
+
 ## Quickstart
 
 Requires Docker and `make`. For running tests outside Docker: Python 3.12 + [uv](https://docs.astral.sh/uv/).
