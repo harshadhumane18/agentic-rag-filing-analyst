@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from starlette.requests import Request
 
 from filing_analyst.agent.tools.registry import ToolContext
+from filing_analyst.api.rate_limit import check_rate
 from filing_analyst.auth.principal import Principal, resolve_api_key
 
 CURRENT: contextvars.ContextVar[Principal | None] = contextvars.ContextVar(
@@ -88,6 +89,16 @@ def build_mcp(app: FastAPI) -> MCPServer:
         runner = getattr(app.state, "agent_runner", None)
         if runner is None:
             return "error: the research agent is not running"
+        settings = app.state.settings
+        wait = await check_rate(
+            app.state.sessionmaker,
+            _principal(),
+            "ask",
+            per_user=settings.rate_ask_per_user_per_min,
+            per_team=settings.rate_ask_per_team_per_min,
+        )
+        if wait:
+            return f"error: rate limited, try again in {wait} seconds"
         answer: dict[str, Any] | None = None
         # eval_mode: side effects (ingestion) are never triggered from an MCP client
         async for ev in runner.start(_principal(), question, eval_mode=True):

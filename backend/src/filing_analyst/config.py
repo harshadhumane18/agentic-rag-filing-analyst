@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     calc_url: str = "http://calc:8080"
     nli_repo: str = "Xenova/nli-deberta-v3-xsmall"
     retrieval_config_path: Path = Path("config/retrieval.yaml")
+    # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
+    rate_ask_per_user_per_min: int = Field(default=10, ge=1)
+    rate_ask_per_team_per_min: int = Field(default=40, ge=1)
 
     @field_validator("sec_user_agent")
     @classmethod

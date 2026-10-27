@@ -14,6 +14,7 @@ from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
 from filing_analyst.agent.runner import RESUMABLE, AgentRunner
 from filing_analyst.api.errors import ApiError
+from filing_analyst.api.rate_limit import ask_limit
 from filing_analyst.auth.principal import (
     Principal,
     Role,
@@ -62,7 +63,7 @@ def _stream(events: AsyncIterator[Any], headers: dict[str, str] | None = None) -
 
 @router.post("/ask", response_class=StreamingResponse)
 async def ask(
-    body: AskBody, request: Request, principal: Principal = Depends(get_principal)
+    body: AskBody, request: Request, principal: Principal = Depends(ask_limit())
 ) -> StreamingResponse:
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
