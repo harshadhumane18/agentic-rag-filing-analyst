@@ -350,3 +350,43 @@ async def test_eval_mode_uses_no_memories() -> None:
         run_config(str(uuid4()), emit, principal=principal, eval_mode=True),
     )
     assert "answer" in events
+
+
+async def test_answer_node_abstains_invalid_output() -> None:
+    llm = ScriptedLlm(
+        plan("Apple"),
+        reply(calls=[call("get_financial_fact", ticker="AAPL")]),
+        reply("done"),
+        reply("not json"),
+        reply('{"claims": "also not a list"}'),
+    )
+    final, _ = await run(deps(llm), "What was Apple's revenue in fiscal 2024?")
+    assert final["answer"]["abstained"]
+    assert final["answer"]["abstain_reason"] == "invalid_output"
+
+
+async def test_answer_records_final_claim_and_leader() -> None:
+    draft = {
+        "abstain": False,
+        "claims": [
+            {
+                "text": "Apple's FY2024 revenue was $391.0 billion.",
+                "kind": "numeric",
+                "citations": ["E1"],
+            }
+        ],
+        "final_claim": 0,
+        "leader": "Apple",
+    }
+    llm = ScriptedLlm(
+        plan("Apple"),
+        reply(calls=[call("get_financial_fact", ticker="AAPL")]),
+        reply("done"),
+        reply(json.dumps(draft)),
+    )
+    final, _ = await run(deps(llm), "What was Apple's revenue in fiscal 2024?")
+    assert final["answer"]["final_claim"] == 0 and final["answer"]["leader"] == "Apple"
+    answer_req = llm.requests[-1][0]
+    assert answer_req.json_schema is not None and "final_claim" in json.dumps(
+        answer_req.json_schema
+    )

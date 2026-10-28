@@ -1,0 +1,31 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "{\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"Apple's revenue in fiscal 2024 was 391035000000 USD.\",\n      \"kind\": \"numeric\",\n      \"citations\": [\"E1\"]\n    }\n  ],\n  \"final_claim\": 0,\n  \"leader\": null\n}",
+        "extra_content": {
+          "google": {
+            "thought_signature": "EmAKXgFpFH0TPXX20waUrvGt0x6vPGOgfP2BRn6DRJnEJjuBLnNKZVKuUrCJMSXoKZApYyfTeQsE9DTk07lXYruJ4Yga1VOc6nPVZj4DIWHOCg+P8zsdKkbUXHTFAVIThnA="
+          }
+        },
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1793176060,
+  "id": "-rHhatqDJNzNz7sPs663gAY",
+  "model": "gemini-flash-lite-latest",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 102,
+    "prompt_tokens": 64,
+    "total_tokens": 166
+  },
+  "_recorded": {
+    "provider": "gemini",
+    "model": "gemini-flash-lite-latest",
+    "date": "2026-10-28"
+  }
+}

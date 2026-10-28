@@ -90,7 +90,9 @@ async def test_unparseable_output_abstains(mini_corpus: None, app_sessionmaker: 
         lambda q: DataClass.PUBLIC,
     )  # type: ignore[arg-type]
     out = await p.answer(Q, None)
-    assert out.answer.abstained and out.answer.abstain_reason == "unparseable"
+    assert (
+        out.answer.abstained and out.answer.abstain_reason == "invalid_output"
+    )  # after a repair retry
 
 
 async def test_team_b_never_retrieves_team_a_notes(

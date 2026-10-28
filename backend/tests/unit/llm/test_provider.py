@@ -216,3 +216,32 @@ async def test_reasoning_effort_only_sent_to_providers_that_accept_it(cfg: LlmCo
     sent = [json.loads(c.request.content) for c in route.calls]
     assert sent[0]["reasoning_effort"] == "low"
     assert "reasoning_effort" not in sent[1] and "reasoning_effort" not in sent[2]
+
+
+SCHEMA = {"type": "object", "properties": {"x": {"type": "integer"}}, "required": ["x"]}
+
+
+def test_payload_json_schema_when_supported() -> None:
+    from filing_analyst.llm.provider import build_payload
+
+    req = ChatRequest(
+        messages=[Message(role="user", content="hi")],
+        response_format="json_object",
+        json_schema=SCHEMA,
+    )
+    sent = build_payload("m", req, json_schema=True)
+    assert sent["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "output", "schema": SCHEMA, "strict": False},
+    }
+
+
+def test_payload_falls_back_to_json_object() -> None:
+    from filing_analyst.llm.provider import build_payload
+
+    req = ChatRequest(
+        messages=[Message(role="user", content="hi")],
+        response_format="json_object",
+        json_schema=SCHEMA,
+    )
+    assert build_payload("m", req)["response_format"] == {"type": "json_object"}

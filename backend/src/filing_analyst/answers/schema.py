@@ -64,6 +64,11 @@ class Answer(_Frozen):
     abstained: bool
     abstain_reason: str | None = None
     as_of: Literal["as_reported", "latest"] | None = None
+    # which claim states the asked-for value (graded in evals), and for "which is higher"
+    # questions the company named first; partial = the asked-for computation wasn't verified
+    final_claim: int | None = None
+    leader: str | None = None
+    partial: bool = False
 
     @classmethod
     def abstain(cls, reason: str) -> "Answer":
