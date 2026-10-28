@@ -125,3 +125,79 @@ def test_old_fact_without_metric_still_verifies() -> None:
 
 def test_one_unsupported_number_removes_claim() -> None:
     assert not kept("Revenue was $391.0B and net income $93.7B.", fact(REV_2024))
+
+
+# --- "answers the question" (roadmap M9 9.5) ---------------------------------------------------
+
+MARGIN_Q = "What was Apple's operating margin in fiscal 2024?"
+
+
+def run_q(question: str, final: int | None, *claims: tuple[str, list[Evidence]]) -> Answer:
+    draft = Answer(
+        answer_markdown="",
+        claims=[Claim(text=t, kind="numeric", citations=[e.ref for e in ev]) for t, ev in claims],
+        confidence=0.5,
+        abstained=False,
+        final_claim=final,
+    )
+    evidence = {e.id: e for _, ev in claims for e in ev}
+    return verify_answer(draft, evidence, NoNli(), question=question).answer
+
+
+def test_margin_question_with_only_inputs_is_partial() -> None:
+    op = fact("123216000000", metric="operating_income")
+    a = run_q(MARGIN_Q, 0, ("Operating income was $123.2 billion.", [op]))
+    assert a.partial and a.confidence <= 0.5 and not a.abstained
+
+
+def test_margin_question_with_verified_calc_not_partial() -> None:
+    margin = Evidence(
+        "C1", CalcRef(expr="E1 / E2 * 100", inputs={}, result=Decimal("31.5")), "= 31.5", "calc"
+    )
+    a = run_q(MARGIN_Q, 0, ("Apple's operating margin was 31.5%.", [margin]))
+    assert not a.partial and a.final_claim == 0
+
+
+def test_final_claim_index_remapped_after_removal() -> None:
+    rev = fact(REV_2024)
+    a = run_q(
+        "What was Apple's revenue in fiscal 2024?",
+        1,
+        ("Net income was $391.0 billion.", [rev]),  # removed: wrong metric
+        ("Revenue was $391.0 billion.", [rev]),
+    )
+    assert len(a.claims) == 1 and a.final_claim == 0
+
+
+def test_final_claim_removed_means_none() -> None:
+    rev = fact(REV_2024)
+    a = run_q(
+        "What was Apple's revenue in fiscal 2024?",
+        0,
+        ("Net income was $391.0 billion.", [rev]),
+        ("Revenue was $391.0 billion.", [rev]),
+    )
+    assert a.final_claim is None
+
+
+def test_lookup_question_never_partial() -> None:
+    rev = fact(REV_2024)
+    a = run_q(
+        "What was Apple's revenue in fiscal 2024?", None, ("Revenue was $391.0 billion.", [rev])
+    )
+    assert not a.partial
+
+
+def test_asks_for_computation() -> None:
+    from filing_analyst.answers.semantics import asks_for_computation
+
+    for q in (
+        MARGIN_Q,
+        "By what percentage did NVIDIA's revenue grow from fiscal 2023 to 2024?",
+        "Which had higher revenue in 2024, Apple or NVIDIA, and by how much?",
+        "What was Microsoft's free cash flow in fiscal 2023?",
+        "What is Amazon's revenue CAGR over 2022-2024?",
+    ):
+        assert asks_for_computation(q), q
+    for q in ("What was Apple's revenue in fiscal 2024?", "What risks does Apple describe?"):
+        assert not asks_for_computation(q), q

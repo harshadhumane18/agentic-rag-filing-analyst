@@ -57,6 +57,10 @@ OUTCOME_MESSAGES = {
     "memory_suggested": "I can remember that for you. Confirm below to save it; I only keep "
     "what you confirm, and you can delete it any time on the Memory page.",
 }
+PARTIAL_NOTE = (
+    "**Partial answer:** I couldn't verify the calculation you asked for; the figures below are "
+    "verified inputs."
+)
 # "Remember that ..." never stores anything: it suggests a memory the user must confirm.
 REMEMBER = re.compile(
     r"^\s*(please\s+)?(remember|keep in mind)\s+(that\s+)?(?P<fact>\S.{2,})", re.I
@@ -398,8 +402,9 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         evidence = {e["id"]: evidence_from_dict(e) for e in state.get("evidence", [])}
         draft = Answer.model_validate(state["draft"])
         # NLI is CPU-bound: run it off the event loop so other requests keep being served
+        question = state.get("standalone") or state.get("question")
         result = await asyncio.to_thread(
-            verify_answer, draft, evidence, deps.nli, deps.nli_threshold
+            verify_answer, draft, evidence, deps.nli, deps.nli_threshold, question
         )
         await _emit(
             config,
@@ -407,6 +412,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             verified=sum(c.verified for c in result.answer.claims),
             removed=result.removed,
             unverified_notes=result.unverified_notes,
+            partial=result.answer.partial,
         )
         if result.answer.abstained:
             return {"abstain_reason": result.answer.abstain_reason}
@@ -416,6 +422,10 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         draft = Answer.model_validate(state["draft"])
         evidence = [evidence_from_dict(e) for e in state.get("evidence", [])]
         final = render_answer(draft, evidence)
+        if final.partial:
+            final = final.model_copy(
+                update={"answer_markdown": f"{PARTIAL_NOTE}\n\n{final.answer_markdown}"}
+            )
         markdown, actions = check_output(final.answer_markdown)  # PII echoed from a passage, advice
         if actions:
             final = final.model_copy(update={"answer_markdown": markdown})

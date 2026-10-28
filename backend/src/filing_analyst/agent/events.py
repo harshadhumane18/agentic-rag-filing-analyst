@@ -65,6 +65,7 @@ class VerifyEvent(_Event):
     verified: int
     removed: list[str] = []
     unverified_notes: list[str] = []
+    partial: bool = False  # a computation was asked for but only its inputs were verified
 
 
 class ApprovalRequiredEvent(_Event):

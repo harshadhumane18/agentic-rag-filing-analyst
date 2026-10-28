@@ -24,6 +24,7 @@ from filing_analyst.answers.schema import (
 )
 from filing_analyst.answers.semantics import (
     Direction,
+    asks_for_computation,
     direction,
     directions,
     metrics_named,
@@ -35,6 +36,9 @@ NOTE_FLAG = "per team note, not verified"
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 WINDOW = 2  # sentences per premise: NLI models are trained on sentence pairs
 CONTRADICTION_MIN = 0.5  # masked-number check: only a clear contradiction removes a figure
+
+
+PARTIAL_CONFIDENCE = 0.5
 
 
 @dataclass(frozen=True)
@@ -220,14 +224,31 @@ def _narrowed(claim: Claim, best: _Best) -> Claim:
     return claim.model_copy(update={"citations": cites})
 
 
+def _partial(question: str | None, claims: list[Claim], final: int | None) -> bool:
+    """A computation was asked for (margin, growth, difference) and the answer states figures,
+    but no verified claim gives that computed value: the figures are only its inputs."""
+    if question is None or not asks_for_computation(question):
+        return False
+    if not any(c.kind == "numeric" for c in claims):
+        return False  # a narrative answer ("how did services grow?") isn't a computation
+    if final is None:
+        return True
+    return not any(isinstance(r, CalcRef) for r in claims[final].citations)
+
+
 def verify_answer(
-    draft: Answer, evidence: dict[str, Evidence], nli: NliModel, threshold: float = 0.5
+    draft: Answer,
+    evidence: dict[str, Evidence],
+    nli: NliModel,
+    threshold: float = 0.5,
+    question: str | None = None,
 ) -> VerifyResult:
     by_key = {_key(e.ref): e for e in evidence.values()}
     kept: list[Claim] = []
     removed: list[str] = []
     notes: list[str] = []
-    for claim in draft.claims:
+    final: int | None = None
+    for index, claim in enumerate(draft.claims):
         cited = [by_key[_key(r)] for r in claim.citations if _key(r) in by_key]
         if not cited:
             removed.append(claim.text)
@@ -243,6 +264,8 @@ def verify_answer(
             status = "verified" if supported else "removed"
             if status == "verified" and best is not None:
                 claim = _narrowed(claim, best)
+        if status != "removed" and index == draft.final_claim:
+            final = len(kept)
         if status == "verified":
             kept.append(claim.model_copy(update={"verified": True, "unverified_note": None}))
         elif status == "note":
@@ -254,6 +277,8 @@ def verify_answer(
         return VerifyResult(Answer.abstain("insufficient verified evidence"), removed, notes)
     verified = sum(c.verified for c in kept)
     confidence = round(verified / max(len(draft.claims), 1), 2)
-    return VerifyResult(
-        draft.model_copy(update={"claims": kept, "confidence": confidence}), removed, notes
-    )
+    partial = _partial(question, kept, final)
+    if partial:
+        confidence = min(confidence, PARTIAL_CONFIDENCE)
+    update = {"claims": kept, "confidence": confidence, "final_claim": final, "partial": partial}
+    return VerifyResult(draft.model_copy(update=update), removed, notes)

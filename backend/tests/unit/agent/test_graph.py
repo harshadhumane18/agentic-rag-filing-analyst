@@ -390,3 +390,27 @@ async def test_answer_records_final_claim_and_leader() -> None:
     assert answer_req.json_schema is not None and "final_claim" in json.dumps(
         answer_req.json_schema
     )
+
+
+async def test_partial_answer_is_labelled() -> None:
+    draft = {
+        "abstain": False,
+        "claims": [
+            {
+                "text": "Apple's FY2024 revenue was $391.0 billion.",
+                "kind": "numeric",
+                "citations": ["E1"],
+            }
+        ],
+        "final_claim": 0,
+    }
+    llm = ScriptedLlm(
+        plan("Apple"),
+        reply(calls=[call("get_financial_fact", ticker="AAPL")]),
+        reply("done"),
+        reply(json.dumps(draft)),
+    )
+    final, events = await run(deps(llm), "What was Apple's revenue growth in fiscal 2024?")
+    answer = final["answer"]
+    assert answer["partial"] and answer["answer_markdown"].startswith("**Partial answer:**")
+    assert dict(events)["verify"]["partial"] is True

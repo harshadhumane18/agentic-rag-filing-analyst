@@ -78,6 +78,13 @@ _UP = re.compile(
     re.I,
 )
 
+# Questions whose answer is a computed value (ratio, change, difference), not a reported figure
+_COMPUTE = re.compile(
+    r"\bmargins?\b|\bgrowth\b|\bgr[eo]w\b|\bgrown\b|percent|per cent|%|\bby how much\b"
+    r"|how much (?:more|less|higher|lower|larger|smaller)\b|\bratio\b|\bcagr\b|\bdifference\b"
+    r"|free cash flow|\bchanged? (?:in|from)\b|\b(?:increase|decrease)d? by\b",
+    re.I,
+)
 _HEADER = re.compile(r"\bin\s+(thousands|millions|billions)\b", re.I)
 _HEADER_SCALE = {"thousands": 10**3, "millions": 10**6, "billions": 10**9}
 
@@ -120,3 +127,7 @@ def table_scales(chunk_text: str) -> tuple[Decimal, ...]:
     if m is None:
         return (Decimal(1),)
     return (Decimal(1), Decimal(_HEADER_SCALE[m.group(1).lower()]))
+
+
+def asks_for_computation(question: str) -> bool:
+    return bool(_COMPUTE.search(question))

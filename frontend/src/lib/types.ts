@@ -34,6 +34,7 @@ export type Answer = {
   claims: Claim[];
   confidence: number;
   abstained: boolean;
+  partial?: boolean; // a computation was asked for but only its inputs were verified
   abstain_reason: string | null;
   as_of: "as_reported" | "latest" | null;
 };
