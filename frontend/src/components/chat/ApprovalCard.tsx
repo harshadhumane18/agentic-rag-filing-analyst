@@ -1,7 +1,9 @@
 "use client";
 
+import { Building2 } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import type { AgentEvent } from "@/lib/types";
 
@@ -16,7 +18,7 @@ export function ApprovalCard({
 }) {
   const [state, setState] = useState<"open" | "busy" | "done">("open");
   const [error, setError] = useState<string | null>(null);
-  const what = `${event.tool.replace("_", " ")} ${String(event.args.ticker ?? "")}`.trim();
+  const ticker = String(event.args.ticker ?? "");
 
   async function decide(approve: boolean) {
     setState("busy");
@@ -35,25 +37,35 @@ export function ApprovalCard({
   }
 
   return (
-    <div role="group" aria-label="Approval request" className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm">
-      <p className="font-medium">This company isn&apos;t covered yet. The agent proposes: {what}.</p>
-      {event.inline ? (
-        state === "done" ? (
-          <p className="mt-2 text-slate-700">Decision recorded.</p>
+    <div role="group" aria-label="Approval request" className="flex gap-3 rounded-md border border-note/30 bg-note-soft p-4 text-sm">
+      <Building2 size={20} strokeWidth={1.8} aria-hidden="true" className="mt-0.5 shrink-0 text-note" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-ink">
+          {ticker || "This company"} isn&apos;t covered yet. The agent proposes adding its filings ({event.tool.replace("_", " ")}).
+        </p>
+        <p className="mt-0.5 text-ink-2">Ingestion fetches its 10-K/10-Q filings and XBRL facts from EDGAR, for every team to use.</p>
+        {event.inline ? (
+          state === "done" ? (
+            <p className="mt-3 font-semibold text-ink-2">Decision recorded.</p>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button disabled={state === "busy"} onClick={() => decide(true)} size="sm">
+                Approve ingestion
+              </Button>
+              <Button variant="secondary" disabled={state === "busy"} onClick={() => decide(false)} size="sm">
+                Reject
+              </Button>
+            </div>
+          )
         ) : (
-          <div className="mt-3 flex gap-2">
-            <button type="button" disabled={state === "busy"} onClick={() => decide(true)} className="rounded-md bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50">
-              Approve ingestion
-            </button>
-            <button type="button" disabled={state === "busy"} onClick={() => decide(false)} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-50">
-              Reject
-            </button>
-          </div>
-        )
-      ) : (
-        <p className="mt-2 text-slate-700">Sent to your team admin for approval. You&apos;ll get a notification when it&apos;s decided.</p>
-      )}
-      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+          <p className="mt-3 text-ink-2">Sent to your team admin for approval. You&apos;ll get a notification when it&apos;s decided.</p>
+        )}
+        {error && (
+          <p role="alert" className="mt-2 text-strike">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -11,7 +11,7 @@ test("ask a question, watch the agent work, open a cited source", async ({ page 
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("banner").getByText("northwind")).toBeVisible();
+  await expect(page.getByRole("banner").getByText("northwind", { exact: true }).filter({ visible: true })).toBeVisible();
 
   await page.getByLabel(/ask about a company/i).fill("What was Apple's total revenue in fiscal 2024?");
   await page.getByRole("button", { name: "Ask" }).click();

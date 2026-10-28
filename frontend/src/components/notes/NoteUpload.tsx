@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
+import { buttonClass, inputClass, labelClass } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 
 /** File.text() where available; FileReader otherwise (older Safari, jsdom). */
@@ -70,36 +71,36 @@ export function NoteUpload() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm">
-      <h2 className="font-semibold">Upload a private note</h2>
-      <p className="text-slate-600">Text, Markdown or PDF, up to 2 MB. Only your team can search it; cited figures are marked &quot;per team note, not verified&quot;.</p>
+    <form onSubmit={submit} className="space-y-4 rounded-lg border border-rule bg-sheet p-5 text-sm shadow-sheet">
+      <h2 className="text-[15px] font-bold">Upload a private note</h2>
+      <p className="leading-relaxed text-ink-2">Text, Markdown or PDF, up to 2 MB. Only your team can search it; cited figures are marked &quot;per team note, not verified&quot;.</p>
       <div>
-        <label htmlFor="note-file" className="block font-medium">Note file</label>
-        <input id="note-file" type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" onChange={(e) => choose(e.target.files?.[0] ?? null)} className="mt-1" />
+        <label htmlFor="note-file" className={labelClass}>Note file</label>
+        <input id="note-file" type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" onChange={(e) => choose(e.target.files?.[0] ?? null)} className="mt-1.5 block w-full text-[13px] text-ink-2 file:mr-3 file:h-9 file:cursor-pointer file:rounded-md file:border file:border-rule-strong file:bg-sheet file:px-3 file:font-semibold file:text-ink hover:file:border-ink" />
       </div>
       {file && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3">
           <div>
-            <label htmlFor="note-title" className="block font-medium">Title</label>
-            <input id="note-title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-2 py-1" />
+            <label htmlFor="note-title" className={labelClass}>Title</label>
+            <input id="note-title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={`${inputClass} mt-1.5`} />
           </div>
           <div>
-            <label htmlFor="note-company" className="block font-medium">Company ticker (required)</label>
-            <input id="note-company" required maxLength={10} value={company} onChange={(e) => setCompany(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 uppercase" />
+            <label htmlFor="note-company" className={labelClass}>Company ticker (required)</label>
+            <input id="note-company" required maxLength={10} value={company} onChange={(e) => setCompany(e.target.value)} className={`${inputClass} mt-1.5 uppercase`} />
           </div>
           <div>
-            <label htmlFor="note-year" className="block font-medium">Fiscal year (optional)</label>
-            <input id="note-year" inputMode="numeric" pattern="(19|20)\d\d" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-2 py-1" />
+            <label htmlFor="note-year" className={labelClass}>Fiscal year (optional)</label>
+            <input id="note-year" inputMode="numeric" pattern="(19|20)\d\d" value={year} onChange={(e) => setYear(e.target.value)} className={`${inputClass} mt-1.5`} />
           </div>
-          <p className="text-xs text-slate-500 sm:col-span-3">Tags are suggested from the text. Check them before uploading.</p>
-          <div className="sm:col-span-3">
-            <button type="submit" disabled={busy || !company} className="rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-50">
+          <p className="text-xs text-ink-3">Tags are suggested from the text. Check them before uploading.</p>
+          <div>
+            <button type="submit" disabled={busy || !company} className={buttonClass("primary")}>
               {busy ? "Uploading…" : "Upload note"}
             </button>
           </div>
         </div>
       )}
-      {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-green-800" : "text-red-700"}>{msg.text}</p>}
+      {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-tick" : "text-strike"}>{msg.text}</p>}
     </form>
   );
 }

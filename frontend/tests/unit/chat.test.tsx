@@ -60,9 +60,9 @@ describe("StepsPanel", () => {
     const start = performance.now();
     render(<StepsPanel events={events} />);
     expect(performance.now() - start).toBeLessThan(1500);
-    expect(screen.queryByText(/✓ result 1$/)).not.toBeInTheDocument(); // older steps collapsed
-    expect(screen.getByText(/✓ result 300$/)).toBeInTheDocument();
+    expect(screen.queryByText("result 1")).not.toBeInTheDocument(); // older steps collapsed
+    expect(screen.getByText("result 300")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /show 100 earlier steps/i }));
-    expect(screen.getByText(/✓ result 1$/)).toBeInTheDocument();
+    expect(screen.getByText("result 1")).toBeInTheDocument();
   });
 });

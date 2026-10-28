@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, ShieldAlert, Trash2 } from "lucide-react";
 
+import { Tag } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Note = {
@@ -18,9 +20,9 @@ type Note = {
 };
 
 const STATUS = {
-  pending: ["Processing", "bg-slate-100 text-slate-700"],
-  ready: ["Searchable", "bg-green-100 text-green-800"],
-  failed: ["Failed", "bg-red-100 text-red-800"],
+  pending: ["Processing", "caution"],
+  ready: ["Searchable", "tick"],
+  failed: ["Failed", "strike"],
 } as const;
 
 export function NotesList() {
@@ -34,24 +36,56 @@ export function NotesList() {
     mutationFn: (id: string) => api(`/api/v1/notes/${id}`, { method: "DELETE" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["notes"] }),
   });
-  if (notes.data?.length === 0) return <p className="text-sm text-slate-500">No notes yet.</p>;
+  if (notes.isLoading) {
+    return (
+      <div aria-hidden="true" className="space-y-2 rounded-lg border border-rule bg-sheet p-5 shadow-sheet">
+        <div className="skeleton-line h-3.5 w-2/3 rounded" />
+        <div className="skeleton-line h-3.5 w-1/2 rounded" />
+      </div>
+    );
+  }
+  if (notes.data?.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-rule-strong px-5 py-8 text-sm text-ink-2">
+        No notes yet. Upload a thesis or call notes and ask about them in chat: answers will cite the note and mark it as your team&apos;s view.
+      </p>
+    );
+  }
   return (
-    <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+    <ul className="divide-y divide-rule rounded-lg border border-rule bg-sheet text-sm shadow-sheet">
       {notes.data?.map((n) => {
-        const [label, cls] = STATUS[n.status];
+        const [label, tone] = STATUS[n.status];
         return (
-          <li key={n.id} className="flex flex-wrap items-center gap-2 p-3">
-            <span className="font-medium">{n.title}</span>
-            {n.fiscal_year && <span className="text-slate-500">FY{n.fiscal_year}</span>}
-            <span className={`rounded px-1.5 py-0.5 text-xs ${cls}`} title={n.error ?? undefined}>{label}</span>
-            {n.pii_redactions > 0 && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{n.pii_redactions} PII redactions</span>}
-            {n.injection_flagged && (
-              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900" title={n.injection_reasons.join("; ")}>
-                Possible prompt injection (searchable, shown flagged)
-              </span>
-            )}
-            <button type="button" onClick={() => confirm(`Delete "${n.title}"?`) && remove.mutate(n.id)} className="ml-auto text-xs text-slate-500 hover:text-red-700">
-              Delete
+          <li key={n.id} className="flex gap-3 px-5 py-4">
+            <FileText size={18} strokeWidth={1.8} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-3" />
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold text-ink">{n.title}</span>
+                <span className="text-xs text-ink-3">
+                  {n.filename}
+                  {n.fiscal_year && ` · FY${n.fiscal_year}`} · {new Date(n.created_at).toLocaleDateString()}
+                </span>
+              </p>
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <Tag tone={tone} title={n.error ?? undefined}>
+                  {label}
+                </Tag>
+                {n.pii_redactions > 0 && <Tag>{n.pii_redactions} PII redactions</Tag>}
+                {n.injection_flagged && (
+                  <Tag tone="caution" title={n.injection_reasons.join("; ")}>
+                    <ShieldAlert size={12} strokeWidth={2.2} aria-hidden="true" />
+                    Possible prompt injection (searchable, shown flagged)
+                  </Tag>
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label={`Delete note ${n.title}`}
+              onClick={() => confirm(`Delete "${n.title}"?`) && remove.mutate(n.id)}
+              className="h-8 shrink-0 rounded-md p-1.5 text-ink-3 transition-colors duration-150 hover:bg-strike-soft hover:text-strike"
+            >
+              <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
             </button>
           </li>
         );

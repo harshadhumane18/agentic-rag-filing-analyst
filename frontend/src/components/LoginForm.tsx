@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { buttonClass, inputClass, labelClass } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 
 function nextPath(): string {
@@ -41,9 +42,9 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-describedby={error ? "login-error" : undefined}>
+    <form onSubmit={submit} className="space-y-5" aria-describedby={error ? "login-error" : undefined}>
       <div>
-        <label htmlFor="email" className="block text-sm font-medium text-slate-700">
+        <label htmlFor="email" className={labelClass}>
           Email
         </label>
         <input
@@ -53,11 +54,11 @@ export function LoginForm() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:outline-2 focus:outline-blue-600"
+          className={`${inputClass} mt-1.5 h-11`}
         />
       </div>
       <div>
-        <label htmlFor="password" className="block text-sm font-medium text-slate-700">
+        <label htmlFor="password" className={labelClass}>
           Password
         </label>
         <input
@@ -67,19 +68,19 @@ export function LoginForm() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:outline-2 focus:outline-blue-600"
+          className={`${inputClass} mt-1.5 h-11`}
         />
       </div>
       {teams && (
         <div>
-          <label htmlFor="team" className="block text-sm font-medium text-slate-700">
+          <label htmlFor="team" className={labelClass}>
             Team
           </label>
           <select
             id="team"
             value={team}
             onChange={(e) => setTeam(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+            className={`${inputClass} mt-1.5 h-11`}
           >
             {teams.map((t) => (
               <option key={t} value={t}>
@@ -87,18 +88,18 @@ export function LoginForm() {
               </option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-slate-500">You belong to several teams. Choose one for this session.</p>
+          <p className="mt-1.5 text-xs text-ink-3">You belong to several teams. Choose one for this session.</p>
         </div>
       )}
       {error && (
-        <p id="login-error" role="alert" className="text-sm text-red-700">
+        <p id="login-error" role="alert" className="rounded-md border border-strike/30 bg-strike-soft px-3 py-2 text-sm text-strike">
           {error}
         </p>
       )}
       <button
         type="submit"
         disabled={busy}
-        className="w-full rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+        className={`${buttonClass("primary")} h-11 w-full`}
       >
         {busy ? "Signing in…" : "Sign in"}
       </button>

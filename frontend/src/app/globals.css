@@ -1,14 +1,175 @@
 @import "tailwindcss";
 
+/*
+ * The marked-up filing: white sheets on a cool desk, engraving-black ink, and three inks with one
+ * job each. Marker yellow is reserved for evidence (a cited span, the step in progress); auditor's
+ * green means verified; red pencil means removed. Annotation blue marks the team's private notes.
+ */
+@theme {
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  --color-desk: #e7eaee;
+  --color-desk-2: #dde1e6;
+  --color-sheet: #ffffff;
+  --color-ink: #141a23;
+  --color-ink-2: #3c4654;
+  --color-ink-3: #566170;
+  --color-rule: #d5dae1;
+  --color-rule-strong: #a9b2bd;
+
+  --color-marker: #ffe24d;
+  --color-marker-soft: #fff4b8;
+  --color-tick: #146c45;
+  --color-tick-soft: #e2f1e9;
+  --color-strike: #b02a1f;
+  --color-strike-soft: #fbe9e7;
+  --color-note: #2443a3;
+  --color-note-soft: #e6ecfb;
+  --color-caution: #7a4f00;
+  --color-caution-soft: #fbf0d6;
+
+  --shadow-sheet: 0 1px 2px rgb(20 26 35 / 0.06), 0 10px 28px -16px rgb(20 26 35 / 0.22);
+  --shadow-lift: 0 2px 4px rgb(20 26 35 / 0.08), 0 18px 40px -18px rgb(20 26 35 / 0.32);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 :root {
   color-scheme: light;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  background: var(--color-desk);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  -webkit-font-smoothing: antialiased;
+  caret-color: var(--color-note);
+}
+
+::selection {
+  background: var(--color-marker);
+  color: var(--color-ink);
 }
 
 :focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--color-note);
   outline-offset: 2px;
+  border-radius: 3px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule-strong) transparent;
+}
+
+a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-ink-3);
+}
+
+/* The answer: set like filing text, with figures in lining tabular numerals. */
+.filing-prose {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  color: var(--color-ink);
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+.filing-prose p + p {
+  margin-top: 0.85em;
+}
+.filing-prose strong {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-2);
+}
+.filing-prose em {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: 0.8125rem;
+  color: var(--color-note);
+}
+.filing-prose ul,
+.filing-prose ol {
+  margin: 0.6em 0 0.6em 1.25em;
+  list-style: disc;
+}
+
+/* A highlighter stroke: slightly uneven ends, like a real marker pass. */
+.marker {
+  background: linear-gradient(
+    100deg,
+    transparent 0.2em,
+    var(--color-marker) 0.35em,
+    var(--color-marker) calc(100% - 0.35em),
+    transparent calc(100% - 0.2em)
+  );
+  padding: 0.05em 0.3em;
+  margin: 0 -0.15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--color-ink);
+}
+
+@keyframes marker-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+.marker-sweep {
+  background-repeat: no-repeat;
+  animation: marker-sweep 520ms var(--ease-out-expo) both;
+}
+
+@keyframes ink-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.ink-in {
+  animation: ink-in 260ms var(--ease-out-expo) both;
+}
+
+@keyframes scan {
+  0% {
+    background-position: -40% 0;
+  }
+  100% {
+    background-position: 140% 0;
+  }
+}
+.skeleton-line {
+  background: linear-gradient(90deg, var(--color-desk) 0%, var(--color-marker-soft) 50%, var(--color-desk) 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  background-color: var(--color-desk);
+  animation: scan 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker-sweep,
+  .ink-in,
+  .skeleton-line {
+    animation: none;
+  }
 }

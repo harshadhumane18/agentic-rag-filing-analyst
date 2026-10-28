@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Approval = { id: string; tool: string; args: Record<string, unknown>; status: string; created_at: string };
@@ -18,17 +19,18 @@ export function ApprovalsList() {
     },
   });
   return (
-    <section id="approvals" aria-labelledby="approvals-title" className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
-      <h2 id="approvals-title" className="font-semibold">Pending approvals</h2>
-      {list.data?.length === 0 && <p className="mt-2 text-slate-500">Nothing waiting.</p>}
-      <ul className="mt-2 space-y-2">
+    <section id="approvals" aria-labelledby="approvals-title" className="rounded-lg border border-rule bg-sheet p-5 text-sm shadow-sheet">
+      <h2 id="approvals-title" className="text-[15px] font-bold">Pending approvals</h2>
+      <p className="mt-1 text-ink-2">Requests from your analysts to add a company to the corpus.</p>
+      {list.data?.length === 0 && <p className="mt-3 text-ink-3">Nothing waiting.</p>}
+      <ul className="mt-3 divide-y divide-rule">
         {list.data?.map((a) => (
-          <li key={a.id} className="flex items-center gap-3">
-            <span>
-              Add <strong>{String(a.args.ticker)}</strong> to the corpus ({new Date(a.created_at).toLocaleString()})
+          <li key={a.id} className="flex flex-wrap items-center gap-2 py-2.5">
+            <span className="flex-1">
+              Add <strong>{String(a.args.ticker)}</strong> to the corpus <span className="block text-xs text-ink-3">{new Date(a.created_at).toLocaleString()}</span>
             </span>
-            <button type="button" onClick={() => decide.mutate({ id: a.id, approve: true })} className="rounded bg-slate-900 px-2 py-1 text-white">Approve</button>
-            <button type="button" onClick={() => decide.mutate({ id: a.id, approve: false })} className="rounded border border-slate-300 px-2 py-1">Reject</button>
+            <Button size="sm" onClick={() => decide.mutate({ id: a.id, approve: true })}>Approve</Button>
+            <Button size="sm" variant="secondary" onClick={() => decide.mutate({ id: a.id, approve: false })}>Reject</Button>
           </li>
         ))}
       </ul>
