@@ -60,6 +60,7 @@ def build_agent_deps(
         companies=companies,
         memories=MemoryStore(sm_app, embedder),
         context_budget_tokens=settings.context_budget_tokens,
+        nli_threshold=settings.nli_threshold,
         budgets=Budgets(
             settings.agent_max_steps, settings.agent_max_tokens, settings.agent_max_seconds
         ),

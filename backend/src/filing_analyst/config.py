@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     context_budget_tokens: int = Field(default=1_500, ge=200)
     calc_url: str = "http://calc:8080"
     nli_repo: str = "Xenova/nli-deberta-v3-xsmall"
+    # textual-claim entailment cut-off, calibrated by `make eval-nli` (ADR-0010)
+    nli_threshold: float = Field(default=0.5, gt=0, lt=1)
     retrieval_config_path: Path = Path("config/retrieval.yaml")
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)

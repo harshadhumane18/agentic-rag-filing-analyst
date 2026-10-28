@@ -197,6 +197,14 @@ def _best_window(nli: NliModel, cited: list[Evidence], claim: str) -> _Best | No
     return _Best(scores[i], cands[i][0], cands[i][1])
 
 
+def support_scores(nli: NliModel, passage: str, claim: str) -> NliScores:
+    """How well one passage supports a claim, exactly as verification judges it (best window);
+    used to calibrate the threshold."""
+    windows = _windows(passage)
+    scores = nli.scores([(passage[a:b], claim) for a, b in windows])
+    return max(scores, key=lambda sc: sc.entailment)
+
+
 def _contradicted_masked(nli: NliModel, cited: list[Evidence], claim: str) -> bool:
     """Numbers masked on both sides, so the model judges only the words around them ("rose to X"
     against "declined to X"). A clear contradiction that nothing entails as strongly removes."""
