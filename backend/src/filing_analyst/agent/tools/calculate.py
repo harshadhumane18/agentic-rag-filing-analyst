@@ -7,13 +7,14 @@ be verifiable all the way down.
 
 import ast
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
 from filing_analyst.agent.calc_expr import CalcError
 from filing_analyst.agent.state import Evidence
 from filing_analyst.agent.tools.registry import Tool, ToolContext, ToolResult, TransientToolError
+from filing_analyst.answers.numbers import extract_numbers
 from filing_analyst.answers.schema import CalcRef, FactRefModel
 
 _VAR = r"^([a-z][a-z0-9_]{0,19}|E\d+)$"
@@ -58,10 +59,6 @@ class CalcArgs(BaseModel):
     )
 
 
-def _digits(s: str) -> str:
-    return re.sub(r"[^\d.]", "", s)
-
-
 def _resolve(var: str, inp: CalcInput, evidence: dict[str, Evidence]) -> Decimal:
     if not re.match(_VAR, var):
         raise CalcError("forbidden", f"bad variable name {var!r}")
@@ -72,12 +69,13 @@ def _resolve(var: str, inp: CalcInput, evidence: dict[str, Evidence]) -> Decimal
         raise CalcError("forbidden", f"{inp.evidence_id} is a team note; use SEC data")
     if isinstance(ev.ref, FactRefModel | CalcRef):
         return ev.ref.value if isinstance(ev.ref, FactRefModel) else ev.ref.result
-    if inp.value is None or _digits(inp.value) not in _digits(ev.text) or not _digits(inp.value):
+    # the value must be one whole number of the passage, parsed the same way on both sides
+    given = extract_numbers(inp.value or "")
+    if len(given) != 1:
+        raise CalcError("forbidden", f"value for {var!r} must be one number from the passage")
+    if given[0].value not in {n.value for n in extract_numbers(ev.text)}:
         raise CalcError("forbidden", f"value for {var!r} must appear in {inp.evidence_id}")
-    try:
-        return Decimal(inp.value.replace(",", "").replace("$", "").strip("() "))
-    except InvalidOperation as exc:
-        raise CalcError("forbidden", f"value for {var!r} is not a number") from exc
+    return given[0].value
 
 
 async def calculate(ctx: ToolContext, a: CalcArgs) -> ToolResult:
