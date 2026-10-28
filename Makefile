@@ -18,7 +18,7 @@ e2e: ## Browser smoke test against the running stack (needs make up; uses the se
 	set -a; source $(ENV_FILE); set +a; cd frontend && E2E_PASSWORD=$$SEED_DEMO_PASSWORD npx playwright test
 
 up-gpu: ## Like `up`, but the ingestion worker embeds on the NVIDIA GPU
-	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker
+	docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build --wait db api worker calc web
 
 ollama-gpu: ## Start the local LLM on the GPU and pull its model (free, no quota)
 	docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile ollama up -d ollama
@@ -28,8 +28,8 @@ up-observability: ## Start the Phoenix trace UI (http://localhost:6006) and send
 	docker compose --profile observability up -d --wait phoenix
 	FA_OTEL_EXPORTER_OTLP_ENDPOINT=http://phoenix:6006/v1/traces docker compose up -d --wait api worker
 
-up: ## Build and start db, migrations, api and worker; seed demo world; ingest a 3-company sample
-	docker compose up -d --build --wait db api worker
+up: ## Build and start db, migrations, api, worker, calculator sandbox and web; seed demo world; ingest a 3-company sample
+	docker compose up -d --build --wait db api worker calc web
 	docker compose run --rm migrate python -m filing_analyst.scripts.seed
 	docker compose run --rm worker python -m filing_analyst.scripts.ingest sample
 
