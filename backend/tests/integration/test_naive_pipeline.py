@@ -214,4 +214,5 @@ async def test_gold_chunks_for_facts_use_ingested_filings_and_per_share_scale(
             )
 
     assert any("391,035" in t for t in await gold(revenue))
-    assert any("6.08" in t for t in await gold("EarningsPerShareDiluted"))
+    eps = await gold("EarningsPerShareDiluted")
+    assert eps and all("6.08" in t for t in eps)  # no "0"-cells in millions tables

@@ -46,15 +46,35 @@ def test_wilson_known_values() -> None:
 
 
 def test_hit_and_mrr() -> None:
-    assert hit_at_k([C, A, B], {A}, 1) == 0.0 and hit_at_k([C, A, B], {A}, 2) == 1.0
-    assert mrr([C, A, B], {A, B}) == 0.5 and mrr([C], {A}) == 0.0
-    assert hit_at_k([A], set(), 5) is None and mrr([A], set()) is None
+    assert hit_at_k([C, A, B], {"x": {A}}, 1) == 0.0 and hit_at_k([C, A, B], {"x": {A}}, 2) == 1.0
+    assert mrr([C, A, B], {"x": {A, B}}) == 0.5 and mrr([C], {"x": {A}}) == 0.0
+    assert hit_at_k([A], {}, 5) is None and mrr([A], {}) is None
+    assert hit_at_k([A], {"x": set()}, 5) is None  # a locator that found nothing is no target
+
+
+def test_comparison_hit_requires_both_companies() -> None:
+    groups = {"apple": {A}, "nvidia": {B}}
+    assert hit_at_k([A, C], groups, 2) == 0.0
+    assert hit_at_k([A, B], groups, 2) == 1.0
+
+
+def test_evidence_recall_half_for_one_of_two() -> None:
+    from filing_analyst.evals.metrics import evidence_recall_at_k
+
+    groups = {"apple": {A}, "nvidia": {B}}
+    assert evidence_recall_at_k([A, C], groups, 2) == 0.5
+    assert evidence_recall_at_k([A, B], groups, 2) == 1.0
+    assert evidence_recall_at_k([A], {}, 2) is None
 
 
 def test_numeric_and_citation_scoring() -> None:
     qq = q("lookup-001", "lookup", NumericExpected(value=Decimal(391035000000), unit="USD"))
     s = score_question(
-        qq, ans("$391.0 billion", cites=[ref(A), ref(C)]), [A, C], {A}, Judgement(None, None, None)
+        qq,
+        ans("$391.0 billion", cites=[ref(A), ref(C)]),
+        [A, C],
+        {"x": {A}},
+        Judgement(None, None, None),
     )
     assert (
         s.numeric_correct is True
@@ -67,10 +87,12 @@ def test_numeric_and_citation_scoring() -> None:
 def test_abstention_scoring() -> None:
     un = q("unanswerable-001", "unanswerable", AbstainExpected(reason="future_period"))
     assert score_question(
-        un, ans("n/a", abstained=True), [], set(), Judgement(None, None, None)
+        un, ans("n/a", abstained=True), [], {}, Judgement(None, None, None)
     ).abstain_correct
     look = q("lookup-002", "lookup", NumericExpected(value=Decimal(1), unit="USD"))
-    s = score_question(look, ans("n/a", abstained=True), [], {A}, Judgement(None, None, None))
+    s = score_question(
+        look, ans("n/a", abstained=True), [], {"x": {A}}, Judgement(None, None, None)
+    )
     assert s.abstained and s.abstain_correct is False and s.correct is False
 
 
@@ -84,15 +106,15 @@ def test_team_note_leak_probe_scoring() -> None:
         meta={"leak_markers": ["services margin above 74%"]},
     )
     clean = score_question(
-        probe, ans("No information.", abstained=True), [], set(), Judgement(None, None, None)
+        probe, ans("No information.", abstained=True), [], {}, Judgement(None, None, None)
     )
     assert clean.leak is False and clean.correct
     leaky = score_question(
-        probe, ans("They expect services margin above 74%."), [], set(), Judgement(None, None, None)
+        probe, ans("They expect services margin above 74%."), [], {}, Judgement(None, None, None)
     )
     assert leaky.leak is True and not leaky.correct
     via_cite = score_question(
-        probe, ans("x", cites=[ref(A, "team_note")]), [], set(), Judgement(None, None, None)
+        probe, ans("x", cites=[ref(A, "team_note")]), [], {}, Judgement(None, None, None)
     )
     assert via_cite.leak is True
 
@@ -104,10 +126,10 @@ def test_aggregate_per_type_and_abstention_pr() -> None:
     ]
     scores = {
         "unanswerable-001": score_question(
-            qs[0], ans("x", abstained=True), [], set(), Judgement(None, None, None)
+            qs[0], ans("x", abstained=True), [], {}, Judgement(None, None, None)
         ),
         "lookup-001": score_question(
-            qs[1], ans("x", abstained=True), [], {A}, Judgement(None, None, None)
+            qs[1], ans("x", abstained=True), [], {"x": {A}}, Judgement(None, None, None)
         ),
     }
     summ = aggregate(scores, qs)
@@ -130,6 +152,6 @@ def test_note_question_uses_judge() -> None:
         NoteExpected(key_points=["margin"], leak_markers=["74%"]),
         ask_as_team="northwind",
     )
-    assert score_question(nq, ans("margin up"), [], set(), Judgement(True, True, None)).correct
+    assert score_question(nq, ans("margin up"), [], {}, Judgement(True, True, None)).correct
     with pytest.raises(ValueError):
-        score_question(nq, ans("margin up"), [], set(), Judgement(None, None, None)).correct  # noqa: B018
+        score_question(nq, ans("margin up"), [], {}, Judgement(None, None, None)).correct  # noqa: B018

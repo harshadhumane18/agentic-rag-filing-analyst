@@ -27,13 +27,14 @@ from filing_analyst.evals.judges import (
     judge_answer,
     needs_judge,
 )
-from filing_analyst.evals.locate import gold_chunk_ids
+from filing_analyst.evals.locate import gold_groups
 from filing_analyst.evals.metrics import (
     Estimate,
     Judgement,
     Scores,
     aggregate,
     bootstrap_mean,
+    evidence_recall_at_k,
     hit_at_k,
     mrr,
     score_question,
@@ -199,7 +200,7 @@ async def run_eval(
 
     for q in todo:
         principal = await deps.principal_for(q.ask_as_team) if q.ask_as_team else None
-        gold = await gold_chunk_ids(
+        gold = await gold_groups(
             deps.sm_worker, q, strategy, principal.tenant_id if principal else None
         )
         status = "scored"
@@ -216,7 +217,8 @@ async def run_eval(
                     "hit_at_5": hit_at_k(ids, gold, 5),
                     "hit_at_10": hit_at_k(ids, gold, 10),
                     "mrr": mrr(ids, gold),
-                    "gold_n": len(gold),
+                    "recall_at_10": evidence_recall_at_k(ids, gold, 10),
+                    "gold_n": sum(len(g) for g in gold.values()),
                 }
             else:
                 out = await pipeline.answer(q, principal)
@@ -306,10 +308,11 @@ def _retrieval_summary(
             if vals:
                 lo, hi = wilson(int(sum(vals)), len(vals))
                 out[metric] = asdict(Estimate(sum(vals) / len(vals), lo, hi, len(vals)))
-        m = [rows[i]["mrr"] for i in ids if rows[i].get("mrr") is not None]
-        if m:
-            lo, hi = bootstrap_mean(m)
-            out["mrr"] = asdict(Estimate(sum(m) / len(m), lo, hi, len(m)))
+        for metric, key in (("mrr", "mrr"), ("evidence_recall@10", "recall_at_10")):
+            m = [rows[i][key] for i in ids if rows[i].get(key) is not None]
+            if m:
+                lo, hi = bootstrap_mean(m)
+                out[metric] = asdict(Estimate(sum(m) / len(m), lo, hi, len(m)))
         return out
 
     ids = [q.id for q in questions if q.id in rows]

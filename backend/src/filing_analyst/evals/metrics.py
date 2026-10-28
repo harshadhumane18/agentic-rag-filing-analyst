@@ -42,6 +42,7 @@ class Scores:
     hit_at_5: float | None
     hit_at_10: float | None
     mrr: float | None
+    recall_at_10: float | None = None
 
 
 @dataclass(frozen=True)
@@ -78,16 +79,36 @@ def bootstrap_mean(
     return means[int(0.025 * resamples)], means[min(resamples - 1, int(0.975 * resamples))]
 
 
-def hit_at_k(retrieved: list[UUID], gold: set[UUID], k: int) -> float | None:
-    if not gold:
-        return None
-    return 1.0 if any(r in gold for r in retrieved[:k]) else 0.0
+Gold = dict[str, set[UUID]]  # gold chunk ids per company (locate.gold_groups)
 
 
-def mrr(retrieved: list[UUID], gold: set[UUID]) -> float | None:
-    if not gold:
+def _targets(gold: Gold) -> list[set[UUID]]:
+    return [g for g in gold.values() if g]  # a locator that found no chunk is no target
+
+
+def hit_at_k(retrieved: list[UUID], gold: Gold, k: int) -> float | None:
+    """1 when every company's evidence is in the top k (a comparison needs both sides)."""
+    targets = _targets(gold)
+    if not targets:
         return None
-    return next((1.0 / (i + 1) for i, r in enumerate(retrieved) if r in gold), 0.0)
+    top = set(retrieved[:k])
+    return 1.0 if all(top & g for g in targets) else 0.0
+
+
+def evidence_recall_at_k(retrieved: list[UUID], gold: Gold, k: int) -> float | None:
+    """Fraction of companies whose evidence is in the top k."""
+    targets = _targets(gold)
+    if not targets:
+        return None
+    top = set(retrieved[:k])
+    return sum(bool(top & g) for g in targets) / len(targets)
+
+
+def mrr(retrieved: list[UUID], gold: Gold) -> float | None:
+    union = set().union(*_targets(gold)) if _targets(gold) else set()
+    if not union:
+        return None
+    return next((1.0 / (i + 1) for i, r in enumerate(retrieved) if r in union), 0.0)
 
 
 def _citation_precision(answer: Answer, gold: set[UUID], j: Judgement) -> float | None:
@@ -115,7 +136,7 @@ def _leaked(q: Question, answer: Answer) -> bool:
 
 
 def score_question(
-    q: Question, answer: Answer, retrieved: list[UUID], gold: set[UUID], judge: Judgement
+    q: Question, answer: Answer, retrieved: list[UUID], gold: Gold, judge: Judgement
 ) -> Scores:
     exp = q.expected
     leak = _leaked(q, answer) if q.leak_probe_of else None
@@ -134,7 +155,7 @@ def score_question(
     return Scores(
         correct=bool(correct),
         numeric_correct=numeric_correct,
-        citation_precision=_citation_precision(answer, gold, judge),
+        citation_precision=_citation_precision(answer, set().union(*gold.values()), judge),
         faithful=judge.faithful,
         abstained=answer.abstained,
         abstain_correct=abstain_correct,
@@ -142,6 +163,7 @@ def score_question(
         hit_at_5=hit_at_k(retrieved, gold, 5),
         hit_at_10=hit_at_k(retrieved, gold, 10),
         mrr=mrr(retrieved, gold),
+        recall_at_10=evidence_recall_at_k(retrieved, gold, 10),
     )
 
 
@@ -176,6 +198,7 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
         "hit@5": _rate(None if x.hit_at_5 is None else x.hit_at_5 == 1.0 for x in s),
         "hit@10": _rate(None if x.hit_at_10 is None else x.hit_at_10 == 1.0 for x in s),
         "mrr": _mean(x.mrr for x in s),
+        "evidence_recall@10": _mean(x.recall_at_10 for x in s),
     }
     return {k: v for k, v in metrics.items() if v is not None}
 
