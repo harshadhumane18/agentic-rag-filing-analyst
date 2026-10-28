@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
+from filing_analyst.evals.fingerprint import corpus_fingerprint
 from filing_analyst.evals.golden import Question
 from filing_analyst.evals.judges import (
     JudgeVerdict,
@@ -58,6 +59,7 @@ class RunDeps:
     pins: dict[str, RouteConfig]
     golden_version: str
     golden_hash: str
+    models: dict[str, str] = field(default_factory=dict)  # embedding/NLI ids, for the fingerprint
     _principals: dict[str, Principal] = field(default_factory=dict)
 
     async def principal_for(self, team: str) -> Principal:
@@ -89,14 +91,20 @@ def _pins_json(pins: dict[str, RouteConfig]) -> dict[str, dict[str, str]]:
 
 
 def config_hash(
-    pipeline_config: dict[str, Any], golden_hash: str, pins: dict[str, RouteConfig], tier: str
+    pipeline_config: dict[str, Any],
+    golden_hash: str,
+    pins: dict[str, RouteConfig],
+    tier: str,
+    corpus: str,
 ) -> str:
+    """Everything a result depends on; corpus = evals.fingerprint.corpus_fingerprint."""
     canonical = json.dumps(
         {
             "pipeline": pipeline_config,
             "golden": golden_hash,
             "pins": _pins_json(pins),
             "tier": tier,
+            "corpus": corpus,
         },
         sort_keys=True,
     )
@@ -133,7 +141,12 @@ UPSERT_RESULT = text(
 
 
 async def _start(
-    deps: RunDeps, tier: str, pipeline: AnswerPipeline, h: str, run_id: UUID | None
+    deps: RunDeps,
+    tier: str,
+    pipeline: AnswerPipeline,
+    h: str,
+    run_id: UUID | None,
+    corpus: str,
 ) -> tuple[UUID, dict[str, RouteConfig]]:
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         if run_id is not None:
@@ -143,9 +156,12 @@ async def _start(
                 )
             ).one()
             pins = {role: RouteConfig(**p) for role, p in row.pins.items()}
-            if row.config_hash != config_hash(pipeline.config(), deps.golden_hash, pins, tier):
+            if row.config_hash != config_hash(
+                pipeline.config(), deps.golden_hash, pins, tier, corpus
+            ):
                 raise ValueError(
-                    "pipeline config or golden set changed since this run started; start a new run"
+                    "pipeline config, golden set or corpus changed since this run started; "
+                    "start a new run"
                 )
             return run_id, pins
         new_id = (
@@ -179,8 +195,10 @@ async def run_eval(
     max_questions: int | None = None,
     judge: bool = True,
 ) -> UUID:
-    h = config_hash(pipeline.config(), deps.golden_hash, deps.pins, tier)
-    run_id, pins = await _start(deps, tier, pipeline, h, run_id)
+    strategy = str(pipeline.config().get("strategy", "section_tables"))
+    corpus = await corpus_fingerprint(deps.sm_worker, strategy, deps.models)
+    h = config_hash(pipeline.config(), deps.golden_hash, deps.pins, tier, corpus)
+    run_id, pins = await _start(deps, tier, pipeline, h, run_id, corpus)
     if "reasoning" in pins:
         pipeline.chat_kwargs["pin"] = pins["reasoning"]
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
@@ -195,7 +213,6 @@ async def run_eval(
                 )
             ).scalars()
         )
-    strategy = str(pipeline.config().get("strategy", "section_tables"))
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         names = {
             str(r.ticker): str(r.name)

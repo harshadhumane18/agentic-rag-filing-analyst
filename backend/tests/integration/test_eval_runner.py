@@ -152,8 +152,9 @@ async def test_resume_rejects_changed_config(worker_sessionmaker: SM, app_sessio
 
 
 def test_config_hash_sensitivity() -> None:
-    base = config_hash({"prompt": "p1"}, "g1", PINS, "full")
-    assert base == config_hash({"prompt": "p1"}, "g1", PINS, "full")
-    assert base != config_hash({"prompt": "p2"}, "g1", PINS, "full")
-    assert base != config_hash({"prompt": "p1"}, "g2", PINS, "full")
-    assert base != config_hash({"prompt": "p1"}, "g1", PINS, "smoke")
+    base = config_hash({"prompt": "p1"}, "g1", PINS, "full", "c1")
+    assert base == config_hash({"prompt": "p1"}, "g1", PINS, "full", "c1")
+    assert base != config_hash({"prompt": "p2"}, "g1", PINS, "full", "c1")
+    assert base != config_hash({"prompt": "p1"}, "g2", PINS, "full", "c1")
+    assert base != config_hash({"prompt": "p1"}, "g1", PINS, "smoke", "c1")
+    assert base != config_hash({"prompt": "p1"}, "g1", PINS, "full", "c2")  # re-ingested

@@ -254,6 +254,7 @@ async def run(
             pins=pins,
             golden_version=VERSION,
             golden_hash=golden_hash(VERSION),
+            models={"embedding": s.embedding_model, "nli": s.nli_repo},
         )
         rid = await run_eval(
             tier,
