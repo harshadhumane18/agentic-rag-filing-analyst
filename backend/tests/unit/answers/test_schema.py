@@ -43,3 +43,20 @@ def test_answer_round_trip_with_mixed_evidence() -> None:
 def test_abstain_shape() -> None:
     a = Answer.abstain("not in corpus")
     assert a.abstained and a.claims == [] and a.abstain_reason == "not in corpus"
+
+
+def test_old_fact_ref_without_metric_loads() -> None:
+    from filing_analyst.answers.schema import FactRefModel
+
+    ref = FactRefModel.model_validate(
+        {
+            "fact_id": "00000000-0000-0000-0000-000000000001",
+            "concept": "Revenues",
+            "company_cik": "0000320193",
+            "period_end": "2024-09-28",
+            "value": "1",
+            "unit": "USD",
+            "filing_accession": "a",
+        }
+    )
+    assert ref.metric is None and ref.fiscal_year is None and ref.fiscal_period is None

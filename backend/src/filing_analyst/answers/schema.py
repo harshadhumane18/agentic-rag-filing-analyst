@@ -31,6 +31,10 @@ class FactRefModel(_Frozen):
     value: Decimal
     unit: str
     filing_accession: str
+    # what the agent asked for; optional so checkpoints from before M9 still load
+    metric: str | None = None
+    fiscal_year: int | None = None
+    fiscal_period: str | None = None
 
 
 class CalcRef(_Frozen):

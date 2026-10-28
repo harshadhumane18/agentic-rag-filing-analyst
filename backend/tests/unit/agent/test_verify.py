@@ -123,3 +123,28 @@ def test_textual_claims_are_checked_against_sentence_windows_not_whole_passages(
     )
     res = verify_answer(answer(claim), {src.id: src}, SentenceLevelNli())
     assert res.answer.claims and res.answer.claims[0].verified
+
+
+def test_form_and_period_tokens_are_not_claim_numbers() -> None:
+    from filing_analyst.agent.verify import claim_numbers
+
+    nums = claim_numbers(
+        "Apple's 10-K reports Q3 FY2024 revenue of $391.0 billion (Item 7, Note 2)."
+    )
+    assert [(n.value, n.unit) for n in nums] == [(Decimal("391.0e9"), "USD")]
+    assert claim_numbers("In fiscal 2024 revenue grew") == []
+
+
+def test_correct_claim_with_form_token_verified() -> None:
+    f = fact("391035000000")
+    res = run(
+        answer(
+            Claim(
+                text="Apple's 10-K reports FY2024 revenue of $391.0 billion.",
+                kind="numeric",
+                citations=[f.ref],
+            )
+        ),
+        [f],
+    )
+    assert [c.verified for c in res.answer.claims] == [True]

@@ -44,11 +44,19 @@ def _key(ref: EvidenceRef) -> tuple[str, str]:
     return ("calc", f"{ref.expr}={ref.result}")
 
 
-def _claim_numbers(text: str) -> list[ParsedNumber]:
-    """Figures the claim asserts; bare four-digit years ("fiscal 2024") aren't claims."""
+# Identifiers that contain digits but assert nothing: forms, quarters, fiscal years, items.
+_FORM_PERIOD = re.compile(
+    r"\b(?:10-[KQ](?:/A)?|8-K|20-F|S-1|DEF\s?14A|Q[1-4]|H[12]|FY\s?'?\d{2,4}"
+    r"|(?:Item|Note|Part)\s+\d+[A-Z]?)\b",
+    re.I,
+)
+
+
+def claim_numbers(text: str) -> list[ParsedNumber]:
+    """Figures the claim asserts; form/period tokens and bare years ("fiscal 2024") aren't."""
     return [
         n
-        for n in extract_numbers(text)
+        for n in extract_numbers(_FORM_PERIOD.sub(" ", text))
         if not (n.unit is None and n.value == n.value.to_integral() and 1900 <= n.value <= 2100)
     ]
 
@@ -67,7 +75,7 @@ def _matches(n: ParsedNumber, candidates: list[Decimal]) -> bool:
 
 
 def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
-    numbers = _claim_numbers(claim.text)
+    numbers = claim_numbers(claim.text)
     if not numbers:
         return "removed"
     sec = [c for e in cited if e.source_kind != "team_note" for c in _candidates(e)]

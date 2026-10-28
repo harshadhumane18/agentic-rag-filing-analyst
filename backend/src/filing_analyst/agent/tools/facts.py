@@ -51,6 +51,9 @@ async def get_financial_fact(ctx: ToolContext, a: FactArgs) -> ToolResult:
         value=f.value,
         unit=f.unit,
         filing_accession=f.filing_accession,
+        metric=a.metric,
+        fiscal_year=f.fiscal_year,
+        fiscal_period=f.fiscal_period,
     )
     body = (
         f"{a.ticker.upper()} {a.metric} ({f.concept}) {f.fiscal_period} FY{f.fiscal_year}, "
