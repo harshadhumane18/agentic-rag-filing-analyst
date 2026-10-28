@@ -22,11 +22,18 @@ from filing_analyst.answers.schema import (
     EvidenceRef,
     FactRefModel,
 )
+from filing_analyst.answers.semantics import (
+    Direction,
+    direction,
+    directions,
+    metrics_named,
+    table_scales,
+    years_named,
+)
 
 NOTE_FLAG = "per team note, not verified"
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 WINDOW = 2  # sentences per premise: NLI models are trained on sentence pairs
-_TABLE_SCALES = (Decimal(1), Decimal(10**3), Decimal(10**6), Decimal(10**9))
 
 
 @dataclass(frozen=True)
@@ -61,28 +68,92 @@ def claim_numbers(text: str) -> list[ParsedNumber]:
     ]
 
 
-def _candidates(ev: Evidence) -> list[Decimal]:
+@dataclass(frozen=True)
+class _Candidate:
+    value: Decimal
+    units: frozenset[str | None] | None  # claim units it can support; None = any (calculations)
+    fact: FactRefModel | None = None
+
+
+# XBRL unit -> claim units it supports ("$6.08" and "6.08 per share" are both per-share prose)
+_FACT_UNITS: dict[str, frozenset[str | None]] = {
+    "USD": frozenset({"USD", None}),
+    "USD/shares": frozenset({"USD/share", "USD", None}),
+    "shares": frozenset({"USD", None}),  # "15.2 billion shares" parses with a scale, no currency
+    "pure": frozenset({"percent", "ratio", None}),
+}
+
+
+def _chunk_units(unit: str | None) -> frozenset[str | None]:
+    if unit is None:
+        return frozenset({"USD", "USD/share", "percent", "ratio", None})
+    if unit in ("USD", "USD/share"):
+        return frozenset({"USD", "USD/share", None})
+    return frozenset({unit, None})
+
+
+def _candidates(ev: Evidence) -> list[_Candidate]:
     if isinstance(ev.ref, FactRefModel):
-        return [ev.ref.value]
+        units = _FACT_UNITS.get(ev.ref.unit, frozenset({ev.ref.unit, None}))
+        return [_Candidate(ev.ref.value, units, ev.ref)]
     if isinstance(ev.ref, CalcRef):
-        return [ev.ref.result]
-    return [n.value * s for n in extract_numbers(ev.text) for s in _TABLE_SCALES]
+        return [_Candidate(ev.ref.result, None)]
+    return [
+        _Candidate(n.value * s, _chunk_units(n.unit))
+        for n in extract_numbers(ev.text)
+        for s in table_scales(ev.text)
+    ]
 
 
-def _matches(n: ParsedNumber, candidates: list[Decimal]) -> bool:
-    unit = n.unit or "USD"
-    return any(_close(c, n.value, unit) for c in candidates)
+def _supports(n: ParsedNumber, c: _Candidate, metrics: set[str], years: set[int]) -> bool:
+    if c.units is not None and n.unit not in c.units:
+        return False
+    if not _close(c.value, n.value, n.unit or "USD"):
+        return False
+    f = c.fact
+    if f is not None and f.metric is not None and metrics and f.metric not in metrics:
+        return False
+    wrong_year = (
+        f is not None and f.fiscal_year is not None and years and f.fiscal_year not in years
+    )
+    return not wrong_year
+
+
+def _direction_supported(want: Direction, cited: list[Evidence]) -> bool:
+    """A change word needs evidence of that change: a difference computed in the sandbox, the
+    same company's metric in two periods, or a passage that says so."""
+    sign = {"up": 1, "down": -1}[want]
+    facts = [e.ref for e in cited if isinstance(e.ref, FactRefModel) and e.ref.metric]
+    for e in cited:
+        if isinstance(e.ref, CalcRef) and "-" in e.ref.expr and e.ref.result * sign > 0:
+            return True
+        if isinstance(e.ref, ChunkRef) and want in directions(e.text):
+            return True
+    for a in facts:
+        for b in facts:
+            same = a.metric == b.metric and a.company_cik == b.company_cik
+            if same and a.period_end < b.period_end and (b.value - a.value) * sign > 0:
+                return True
+    return False
 
 
 def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
     numbers = claim_numbers(claim.text)
     if not numbers:
         return "removed"
+    metrics, years = metrics_named(claim.text), years_named(claim.text)
     sec = [c for e in cited if e.source_kind != "team_note" for c in _candidates(e)]
     note = [c for e in cited if e.source_kind == "team_note" for c in _candidates(e)]
-    if all(_matches(n, sec) for n in numbers):
+
+    def ok(n: ParsedNumber, pool: list[_Candidate]) -> bool:
+        return any(_supports(n, c, metrics, years) for c in pool)
+
+    want = direction(claim.text)
+    if want is not None and not _direction_supported(want, cited):
+        return "removed"
+    if all(ok(n, sec) for n in numbers):
         return "verified"
-    if all(_matches(n, sec) or _matches(n, note) for n in numbers):
+    if all(ok(n, sec) or ok(n, note) for n in numbers):
         return "note"
     return "removed"
 

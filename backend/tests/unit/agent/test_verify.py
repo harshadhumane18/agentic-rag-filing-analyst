@@ -31,6 +31,8 @@ def fact(value: str, unit: str = "USD") -> Evidence:
         value=Decimal(value),
         unit=unit,
         filing_accession="a",
+        metric="revenue",
+        fiscal_year=2024,
     )
     return Evidence(id="F1", ref=ref, text=f"Revenues = {value} {unit}", source_kind="fact")
 
