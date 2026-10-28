@@ -48,3 +48,9 @@ def test_extract_numbers_units() -> None:
     assert (Decimal("31.5"), "percent") in [(n.value, n.unit) for n in nums]
     assert (Decimal("6.08"), "USD/share") in [(n.value, n.unit) for n in nums]
     assert (Decimal("2.3"), "ratio") in [(n.value, n.unit) for n in nums]
+
+
+def test_mask_numbers_keeps_spacing_and_units_out() -> None:
+    from filing_analyst.answers.numbers import mask_numbers
+
+    assert mask_numbers("Net sales rose to $391.0 billion, up 2%.") == "Net sales rose to X, up X."

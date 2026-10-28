@@ -7,6 +7,7 @@ Every node reads the checkpointed state, may call the LLM or tools, emits events
 untrusted data inside <evidence> tags; the final answer is rendered from verified claims only.
 """
 
+import asyncio
 import html
 import json
 import re
@@ -388,7 +389,10 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
     async def verify(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         evidence = {e["id"]: evidence_from_dict(e) for e in state.get("evidence", [])}
         draft = Answer.model_validate(state["draft"])
-        result = verify_answer(draft, evidence, deps.nli)
+        # NLI is CPU-bound: run it off the event loop so other requests keep being served
+        result = await asyncio.to_thread(
+            verify_answer, draft, evidence, deps.nli, deps.nli_threshold
+        )
         await _emit(
             config,
             "verify",
@@ -442,7 +446,13 @@ def _source_label(e: Evidence) -> str:
 
 
 def _key(ref: ChunkRef | FactRefModel | CalcRef) -> str:
-    return ref.model_dump_json()
+    """Which source a citation points at; a chunk citation narrowed to a window is the same
+    source as its chunk."""
+    if isinstance(ref, ChunkRef):
+        return f"chunk:{ref.chunk_id}"
+    if isinstance(ref, FactRefModel):
+        return f"fact:{ref.fact_id}"
+    return f"calc:{ref.expr}={ref.result}"
 
 
 def render_answer(draft: Answer, evidence: list[Evidence]) -> Answer:

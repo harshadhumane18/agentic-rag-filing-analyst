@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from filing_analyst.agent.coverage import CoverageResult
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.graph import build_graph, run_config
+from filing_analyst.agent.nli import NliScores
 from filing_analyst.agent.state import Budgets, Evidence
 from filing_analyst.agent.tools.registry import Registry, Tool, ToolContext, ToolResult
 from filing_analyst.answers.schema import ChunkRef, FactRefModel
@@ -86,8 +87,8 @@ class Cov:
 
 
 class Nli:
-    def entailment(self, premise: str, hypothesis: str) -> float:
-        return 0.9
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        return [NliScores(0.9, 0.0) for _ in pairs]
 
 
 DEFAULT_BUDGETS = Budgets()

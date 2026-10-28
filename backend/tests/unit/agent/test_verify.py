@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+from filing_analyst.agent.nli import NliScores
 from filing_analyst.agent.state import Evidence
 from filing_analyst.agent.verify import NOTE_FLAG, verify_answer
 from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, Claim, FactRefModel
@@ -11,8 +12,8 @@ class FakeNli:
     def __init__(self, supported: set[str]) -> None:
         self.supported = supported
 
-    def entailment(self, premise: str, hypothesis: str) -> float:
-        return 0.9 if hypothesis in self.supported else 0.1
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        return [NliScores(0.9 if h in self.supported else 0.1, 0.05) for _, h in pairs]
 
 
 def chunk(text: str, kind: str = "filing") -> Evidence:
@@ -115,8 +116,11 @@ def test_textual_claims_kept_only_when_entailed() -> None:
 
 def test_textual_claims_are_checked_against_sentence_windows_not_whole_passages() -> None:
     class SentenceLevelNli:  # like a real NLI cross-encoder: long premises dilute entailment
-        def entailment(self, premise: str, hypothesis: str) -> float:
-            return 0.95 if "App Store" in premise and len(premise) < 300 else 0.01
+        def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+            return [
+                NliScores(0.95 if "App Store" in p and len(p) < 300 else 0.01, 0.0)
+                for p, _ in pairs
+            ]
 
     filler = " ".join(f"Unrelated sentence number {i} about other matters." for i in range(12))
     src = chunk(f"{filler} Services net sales grew due to higher App Store revenue. {filler}")
@@ -150,3 +154,66 @@ def test_correct_claim_with_form_token_verified() -> None:
         [f],
     )
     assert [c.verified for c in res.answer.claims] == [True]
+
+
+class ScriptedNli:
+    """Scores by (premise substring, hypothesis substring) rules; first match wins."""
+
+    def __init__(self, rules: list[tuple[str, str, NliScores]]) -> None:
+        self.rules = rules
+
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        def one(p: str, h: str) -> NliScores:
+            return next((s for ps, hs, s in self.rules if ps in p and hs in h), NliScores(0.1, 0.1))
+
+        return [one(p, h) for p, h in pairs]
+
+
+def test_contradiction_beats_entailment_removed() -> None:
+    src = chunk("Services net sales increased due to App Store revenue.")
+    claim = Claim(text="Services grew on App Store revenue.", kind="textual", citations=[src.ref])
+    nli = ScriptedNli([("Services", "Services", NliScores(0.6, 0.8))])
+    res = verify_answer(answer(claim), {src.id: src}, nli)
+    assert res.answer.abstained and res.removed == [claim.text]
+
+
+def test_masked_direction_contradiction_removes_numeric_chunk_claim() -> None:
+    # "increased" elsewhere satisfies the lexical direction rule; only NLI sees the conflict
+    src = chunk("(in millions) Net sales declined to 391,035 in 2024 while services increased.")
+    claim = Claim(text="Net sales rose to $391.0 billion.", kind="numeric", citations=[src.ref])
+    # only the masked pair is scripted: the number itself must not be what the model sees
+    nli = ScriptedNli([("declined to X", "rose to X", NliScores(0.05, 0.9))])
+    res = verify_answer(answer(claim), {src.id: src}, nli)
+    assert res.removed == [claim.text]
+
+
+def test_verified_chunk_citation_narrowed_to_window() -> None:
+    text = (
+        "The Company designs smartphones. Revenue is recognized at delivery. "
+        "Services net sales grew on App Store revenue. Other matters were immaterial."
+    )
+    src = chunk(text)
+    claim = Claim(text="Services grew on App Store revenue.", kind="textual", citations=[src.ref])
+    nli = ScriptedNli([("App Store", "Services grew", NliScores(0.9, 0.0))])
+    res = verify_answer(answer(claim), {src.id: src}, nli)
+    (ref,) = res.answer.claims[0].citations
+    assert isinstance(ref, ChunkRef)
+    marked = text[ref.char_start : ref.char_end]
+    assert "App Store" in marked and len(marked) < len(text)
+    assert (
+        marked == text[text.index("Revenue is") : text.index(" Other")]
+        or marked == text[text.index("Services net") : len(text)]
+    )
+
+
+def test_render_answer_sources_survive_narrowed_span() -> None:
+    from filing_analyst.agent.nodes import render_answer
+
+    text = "Intro sentence here. Services net sales grew on App Store revenue. Closing words."
+    src = chunk(text)
+    claim = Claim(text="Services grew on App Store revenue.", kind="textual", citations=[src.ref])
+    nli = ScriptedNli([("App Store", "Services grew", NliScores(0.9, 0.0))])
+    res = verify_answer(answer(claim), {src.id: src}, nli)
+    assert res.answer.claims[0].citations[0] != src.ref  # narrowed
+    md = render_answer(res.answer, [src]).answer_markdown
+    assert "[1] SEC filing passage" in md

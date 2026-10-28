@@ -34,3 +34,4 @@ class AgentDeps:
     companies: list[Company] = field(default_factory=list)  # the corpus, for the scope guard
     memories: "MemoryStore | None" = None  # long-term memory (None: disabled)
     context_budget_tokens: int = 1_500  # conversation turns kept verbatim (spec 10)
+    nli_threshold: float = 0.5  # textual-claim entailment cut-off (calibrated, ADR-0010)

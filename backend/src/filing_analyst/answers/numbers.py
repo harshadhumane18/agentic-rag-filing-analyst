@@ -66,6 +66,16 @@ def extract_numbers(text: str) -> list[ParsedNumber]:
     return out
 
 
+def mask_numbers(text: str) -> str:
+    """Every figure (with its currency, scale and unit words) replaced by "X"."""
+
+    def one(m: re.Match[str]) -> str:
+        whole = m.group(0)
+        return whole[: len(whole) - len(whole.lstrip())] + "X"  # keep the space before it
+
+    return _NUM.sub(one, text)
+
+
 def _close(expected: Decimal, got: Decimal, unit: str) -> bool:
     if unit == "percent":
         return abs(expected - got) <= PERCENT_TOLERANCE_PP

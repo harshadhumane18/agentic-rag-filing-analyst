@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.agent.calc_client import CalcClient
 from filing_analyst.agent.coverage import Coverage
 from filing_analyst.agent.deps import AgentDeps
+from filing_analyst.agent.nli import NliScores
 from filing_analyst.agent.tools import default_registry
 from filing_analyst.corpus.manifest import load_concepts, load_corpus
 from filing_analyst.memory.store import MemoryStore
@@ -30,8 +31,8 @@ class FakeSec:
 
 
 class AlwaysNli:
-    def entailment(self, premise: str, hypothesis: str) -> float:
-        return 0.9
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        return [NliScores(0.9, 0.0) for _ in pairs]
 
 
 @pytest.fixture

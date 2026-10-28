@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
+from filing_analyst.agent.nli import NliScores
 from filing_analyst.agent.state import Evidence
 from filing_analyst.agent.verify import verify_answer
 from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, Claim, FactRefModel
@@ -16,13 +17,8 @@ APPLE = "0000320193"
 
 
 class NoNli:
-    def scores(self, pairs):  # type: ignore[no-untyped-def]
-        from filing_analyst.agent.nli import NliScores
-
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
         return [NliScores(0.1, 0.1) for _ in pairs]
-
-    def entailment(self, premise: str, hypothesis: str) -> float:
-        return 0.1
 
 
 def fact(
@@ -66,7 +62,7 @@ def chunk(text: str) -> Evidence:
 def kept(text: str, *evidence: Evidence) -> bool:
     claim = Claim(text=text, kind="numeric", citations=[e.ref for e in evidence])
     draft = Answer(answer_markdown="", claims=[claim], confidence=0.5, abstained=False)
-    res = verify_answer(draft, {e.id: e for e in evidence}, NoNli())  # type: ignore[arg-type]
+    res = verify_answer(draft, {e.id: e for e in evidence}, NoNli())
     return bool(res.answer.claims) and res.answer.claims[0].verified
 
 

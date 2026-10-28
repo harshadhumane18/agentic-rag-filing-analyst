@@ -11,9 +11,9 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from filing_analyst.agent.nli import NliModel
+from filing_analyst.agent.nli import NliModel, NliScores
 from filing_analyst.agent.state import Evidence
-from filing_analyst.answers.numbers import ParsedNumber, _close, extract_numbers
+from filing_analyst.answers.numbers import ParsedNumber, _close, extract_numbers, mask_numbers
 from filing_analyst.answers.schema import (
     Answer,
     CalcRef,
@@ -34,6 +34,7 @@ from filing_analyst.answers.semantics import (
 NOTE_FLAG = "per team note, not verified"
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 WINDOW = 2  # sentences per premise: NLI models are trained on sentence pairs
+CONTRADICTION_MIN = 0.5  # masked-number check: only a clear contradiction removes a figure
 
 
 @dataclass(frozen=True)
@@ -158,17 +159,65 @@ def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
     return "removed"
 
 
-def _windows(text: str) -> list[str]:
-    """Overlapping 2-sentence windows: a whole passage dilutes a sentence-pair NLI model
-    (measured: 0.003-0.14 on whole passages vs 0.95-0.98 on the supporting window)."""
-    sents = [s.strip() for s in _SENTENCE.split(text) if len(s.strip()) > 2]
-    if len(sents) <= WINDOW:
-        return [text]
-    return [" ".join(sents[i : i + WINDOW]) for i in range(len(sents) - WINDOW + 1)]
+def _windows(text: str) -> list[tuple[int, int]]:
+    """Overlapping 2-sentence windows as (start, end) offsets into `text`: a whole passage dilutes
+    a sentence-pair NLI model (measured: 0.003-0.14 on whole passages vs 0.95-0.98 on the
+    supporting window). Offsets let the citation point at the window that supported the claim."""
+    spans, pos = [], 0
+    for sep in [*_SENTENCE.finditer(text), None]:
+        stop = sep.start() if sep else len(text)
+        seg = text[pos:stop]
+        if len(seg.strip()) > 2:
+            lead = len(seg) - len(seg.lstrip())
+            spans.append((pos + lead, pos + len(seg.rstrip())))
+        pos = sep.end() if sep else pos
+    if len(spans) <= WINDOW:
+        return [(0, len(text))]
+    return [(spans[i][0], spans[i + WINDOW - 1][1]) for i in range(len(spans) - WINDOW + 1)]
 
 
-def _entailed(nli: NliModel, cited: list[Evidence], claim: str) -> float:
-    return max(nli.entailment(w, claim) for e in cited for w in _windows(e.text))
+@dataclass(frozen=True)
+class _Best:
+    scores: NliScores
+    evidence: Evidence
+    span: tuple[int, int]
+
+
+def _best_window(nli: NliModel, cited: list[Evidence], claim: str) -> _Best | None:
+    """The passage window that most entails the claim (one batched model call)."""
+    cands = [(e, w) for e in cited if not isinstance(e.ref, CalcRef) for w in _windows(e.text)]
+    if not cands:
+        return None
+    scores = nli.scores([(e.text[a:b], claim) for e, (a, b) in cands])
+    i = max(range(len(cands)), key=lambda k: scores[k].entailment)
+    return _Best(scores[i], cands[i][0], cands[i][1])
+
+
+def _contradicted_masked(nli: NliModel, cited: list[Evidence], claim: str) -> bool:
+    """Numbers masked on both sides, so the model judges only the words around them ("rose to X"
+    against "declined to X"). A clear contradiction that nothing entails as strongly removes."""
+    chunks = [e for e in cited if isinstance(e.ref, ChunkRef)]
+    if not chunks:
+        return False
+    hypothesis = mask_numbers(claim)
+    pairs = [(mask_numbers(e.text[a:b]), hypothesis) for e in chunks for a, b in _windows(e.text)]
+    scores = nli.scores(pairs)
+    worst = max(s.contradiction for s in scores)
+    return worst > CONTRADICTION_MIN and worst > max(s.entailment for s in scores)
+
+
+def _narrowed(claim: Claim, best: _Best) -> Claim:
+    """Point the supporting citation at its window (document offsets) when the chunk text is a
+    verbatim slice of the document; table chunks are rendered, so they keep the whole span."""
+    ref = best.evidence.ref
+    if not isinstance(ref, ChunkRef) or len(best.evidence.text) != ref.char_end - ref.char_start:
+        return claim
+    a, b = best.span
+    narrow = ref.model_copy(
+        update={"char_start": ref.char_start + a, "char_end": ref.char_start + b}
+    )
+    cites = [narrow if _key(r) == _key(ref) else r for r in claim.citations]
+    return claim.model_copy(update={"citations": cites})
 
 
 def verify_answer(
@@ -185,9 +234,15 @@ def verify_answer(
             continue
         if claim.kind == "numeric":
             status = _numeric_status(claim, cited)
+            if status != "removed" and _contradicted_masked(nli, cited, claim.text):
+                status = "removed"
         else:
-            entailed = _entailed(nli, cited, claim.text) >= threshold
-            status = "verified" if entailed else "removed"
+            best = _best_window(nli, cited, claim.text)
+            sc = best.scores if best else NliScores(0.0, 0.0)
+            supported = sc.entailment >= threshold and sc.entailment > sc.contradiction
+            status = "verified" if supported else "removed"
+            if status == "verified" and best is not None:
+                claim = _narrowed(claim, best)
         if status == "verified":
             kept.append(claim.model_copy(update={"verified": True, "unverified_note": None}))
         elif status == "note":
