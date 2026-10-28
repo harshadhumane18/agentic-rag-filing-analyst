@@ -13,7 +13,9 @@ MODES = {
     "verification": "Answer drafted, but every claim failed verification",
     "no_evidence": "Tools found no usable evidence",
     "model_insufficient": "Model judged the evidence insufficient",
-    "unparseable": "Answer was not valid JSON",
+    "unparseable": "Answer didn't match the output schema, even after a repair retry",
+    "partial": "Gave verified inputs, not the computed value that was asked for",
+    "no_final_value": "Answered without saying which claim answers the question",
     "guard": "Refused by a guard (false positive)",
     "wrong_figure": "Answered with a wrong or missing figure",
     "judged_wrong": "Answered, judged incorrect or incomplete",
@@ -43,8 +45,16 @@ def classify(q: Question, scores: dict[str, Any], answer: dict[str, Any] | None)
             "insufficient verified evidence": "verification",
             "insufficient evidence": "no_evidence",
             "unparseable answer": "unparseable",
+            "invalid_output": "unparseable",
+            "truncated_output": "unparseable",
         }.get(reason, "model_insufficient")
-    return "wrong_figure" if q.type in ("lookup", "calculation", "comparison") else "judged_wrong"
+    if q.type not in ("lookup", "calculation", "comparison"):
+        return "judged_wrong"
+    if (answer or {}).get("partial"):
+        return "partial"
+    if (answer or {}).get("claims") and (answer or {}).get("final_claim") is None:
+        return "no_final_value"
+    return "wrong_figure"
 
 
 def analyse(questions: list[Question], rows: list[dict[str, Any]]) -> list[Failure]:

@@ -45,3 +45,12 @@ def test_report_counts_modes_and_retrieval_attribution() -> None:
     assert [f.mode for f in fs] == ["verification", "judged_wrong"]
     md = render(fs, 3, {"id": "r", "pipeline": "agent", "tier": "full", "models": "m"})
     assert "**2 of 3 questions failed.**" in md and "| 1/1 |" in md and "| 0/1 |" in md
+
+
+def test_m9_outcomes_have_their_own_modes() -> None:
+    abst = {"correct": False, "abstained": True}
+    answered = {"correct": False, "abstained": False}
+    assert classify(LOOKUP, abst, {"abstain_reason": "invalid_output"}) == "unparseable"
+    assert classify(LOOKUP, abst, {"abstain_reason": "truncated_output"}) == "unparseable"
+    assert classify(LOOKUP, answered, {"partial": True}) == "partial"
+    assert classify(LOOKUP, answered, {"final_claim": None, "claims": [{}]}) == "no_final_value"

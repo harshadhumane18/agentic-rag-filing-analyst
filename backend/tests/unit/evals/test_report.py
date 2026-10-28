@@ -86,3 +86,29 @@ def test_pin_overrides_parse() -> None:
     assert (pins["judge"].provider, pins["judge"].model) == ("groq", "openai/gpt-oss-20b")
     with pytest.raises(SystemExit):
         parse_pins(["planner=groq/x"])
+
+
+def test_report_latency_excludes_cached() -> None:
+    rows = [
+        {
+            "question_id": "a",
+            "status": "scored",
+            "latency_ms": 10,
+            "tokens": 5,
+            "cache_hits": 3,
+            "cost_usd": "0.001",
+            "scores": {},
+        },
+        {
+            "question_id": "b",
+            "status": "scored",
+            "latency_ms": 4000,
+            "tokens": 5,
+            "cache_hits": 0,
+            "cost_usd": "0.002",
+            "scores": {},
+        },
+    ]
+    md = render_report(RUN, SUMMARY, rows)
+    assert "p50 4000 ms" in md and "(n=1 uncached questions)" in md
+    assert "Cache hits: 1 of 2 questions" in md and "$0.0030" in md

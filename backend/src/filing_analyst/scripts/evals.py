@@ -219,7 +219,9 @@ async def run(
         pins = resolve_pins(cfg, available_providers(cfg, os.environ)) | (pin_overrides or {})
         pipeline: AnswerPipeline
         if pipeline_name == "naive":
-            pipeline = NaivePipeline(NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for)
+            pipeline = NaivePipeline(
+                NaiveRetriever(sm_app, get_embedder(s)), llm, data_class_for, prices=cfg.prices
+            )
         elif pipeline_name == "hybrid":
             # defaults chosen by the M3 benchmark (ADR-0008)
             rcfg = load_retrieval_config(retrieval_config or CONFIG / "retrieval.yaml")
@@ -237,12 +239,12 @@ async def run(
                 rcfg,
                 llm,
             )
-            pipeline = HybridPipeline(retriever, llm, data_class_for)
+            pipeline = HybridPipeline(retriever, llm, data_class_for, prices=cfg.prices)
         elif pipeline_name == "agent":
             from filing_analyst.agent.factory import build_agent_deps
             from filing_analyst.evals.agent_pipeline import AgentPipeline
 
-            pipeline = AgentPipeline(build_agent_deps(s, sm_app, llm, sec=None))
+            pipeline = AgentPipeline(build_agent_deps(s, sm_app, llm, sec=None), cfg.prices)
         else:
             sys.exit(f"unknown pipeline {pipeline_name}")
         deps = RunDeps(
@@ -363,7 +365,9 @@ async def report(run_id: str) -> int:
                 (
                     await ses.execute(
                         text(
-                            "select question_id, status, latency_ms, tokens, scores "
+                            "select question_id, status, latency_ms, tokens, scores, "
+                            "(output->>'cache_hits')::int as cache_hits, "
+                            "output->>'cost_usd' as cost_usd "
                             "from eval_results "
                             "where run_id = :r order by question_id"
                         ),

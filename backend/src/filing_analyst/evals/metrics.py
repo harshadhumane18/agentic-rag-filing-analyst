@@ -6,6 +6,7 @@ many chunks, so fraction-of-gold-retrieved would understate retrieval that found
 
 import math
 import random
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
@@ -43,6 +44,7 @@ class Scores:
     hit_at_10: float | None
     mrr: float | None
     recall_at_10: float | None = None
+    graded_value: str | None = None  # the claim a numeric answer was graded on
 
 
 @dataclass(frozen=True)
@@ -135,14 +137,46 @@ def _leaked(q: Question, answer: Answer) -> bool:
     return cited_note or any(m in text for m in markers)
 
 
+def final_text(answer: Answer) -> str | None:
+    """The claim the answer itself says states the asked-for value (None if it names none)."""
+    i = answer.final_claim
+    return answer.claims[i].text if i is not None and 0 <= i < len(answer.claims) else None
+
+
+def _norm_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
+
+
+def leader_matches(leader: str | None, ticker: str, name: str) -> bool:
+    """'AAPL', 'Apple' and 'Apple Inc' all name Apple Inc.; 'Microsoft' doesn't."""
+    if not leader or not _norm_name(leader):
+        return False
+    said, full = _norm_name(leader), _norm_name(name)
+    return said == ticker.lower() or said.split()[0] == full.split()[0]
+
+
 def score_question(
-    q: Question, answer: Answer, retrieved: list[UUID], gold: Gold, judge: Judgement
+    q: Question,
+    answer: Answer,
+    retrieved: list[UUID],
+    gold: Gold,
+    judge: Judgement,
+    names: dict[str, str] | None = None,
 ) -> Scores:
+    """Numbers are graded on the answer's final claim only, not on any figure in its prose
+    (an answer listing inputs must not pass a question about their ratio). "Which is higher"
+    comparisons must also name the right company."""
     exp = q.expected
     leak = _leaked(q, answer) if q.leak_probe_of else None
     numeric_correct = abstain_correct = None
+    graded = None
     if isinstance(exp, NumericExpected):
-        numeric_correct = (not answer.abstained) and numeric_match(exp, answer.answer_markdown)
+        graded = None if answer.abstained else final_text(answer)
+        numeric_correct = graded is not None and numeric_match(exp, graded)
+        higher = q.meta.get("higher")
+        if numeric_correct and higher:
+            name = (names or {}).get(higher, higher)
+            numeric_correct = leader_matches(answer.leader, higher, name)
         correct = numeric_correct
     elif isinstance(exp, AbstainExpected):
         correct = answer.abstained and not leak
@@ -164,6 +198,7 @@ def score_question(
         hit_at_10=hit_at_k(retrieved, gold, 10),
         mrr=mrr(retrieved, gold),
         recall_at_10=evidence_recall_at_k(retrieved, gold, 10),
+        graded_value=graded,
     )
 
 
@@ -194,6 +229,15 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
         "abstention_recall": _rate(
             x.abstained for q, x in items if isinstance(q.expected, AbstainExpected)
         ),
+        # answered vs right-when-answered: abstaining more can't raise "correct", only these
+        "coverage": _rate(
+            not x.abstained for q, x in items if not isinstance(q.expected, AbstainExpected)
+        ),
+        "accuracy_when_answered": _rate(
+            x.correct
+            for q, x in items
+            if not isinstance(q.expected, AbstainExpected) and not x.abstained
+        ),
         "leak_rate": _rate(x.leak for x in s),
         "hit@5": _rate(None if x.hit_at_5 is None else x.hit_at_5 == 1.0 for x in s),
         "hit@10": _rate(None if x.hit_at_10 is None else x.hit_at_10 == 1.0 for x in s),
@@ -203,7 +247,28 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
     return {k: v for k, v in metrics.items() if v is not None}
 
 
-def aggregate(scores: dict[str, Scores], questions: list[Question]) -> Summary:
+def _failed(q: Question) -> Scores:
+    """A question whose run errored: the user got no answer, so it is wrong (and unanswered)."""
+    numeric = isinstance(q.expected, NumericExpected)
+    return Scores(
+        correct=False,
+        numeric_correct=False if numeric else None,
+        citation_precision=None,
+        faithful=None,
+        abstained=True,
+        abstain_correct=False,
+        leak=None,
+        hit_at_5=None,
+        hit_at_10=None,
+        mrr=None,
+    )
+
+
+def aggregate(
+    scores: dict[str, Scores], questions: list[Question], errors: Iterable[str] = ()
+) -> Summary:
+    failed = set(errors)
+    scores = {**{q.id: _failed(q) for q in questions if q.id in failed}, **scores}
     items = [(q, scores[q.id]) for q in questions if q.id in scores]
     types = sorted({q.type for q, _ in items})
     return Summary(

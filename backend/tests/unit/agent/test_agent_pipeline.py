@@ -34,3 +34,20 @@ async def test_agent_pipeline_maps_a_run_to_pipeline_output() -> None:
 
 
 _ = uuid4
+
+
+async def test_agent_cost_from_prices_and_cache_hits() -> None:
+    from decimal import Decimal
+
+    from filing_analyst.llm.config import Price
+
+    cached = reply("done").model_copy(update={"cached": True})
+    llm = ScriptedLlm(
+        plan("Apple"), reply(calls=[call("get_financial_fact", ticker="AAPL")]), cached, ANSWER
+    )
+    # reply() is provider "fake", model "m", 100 input tokens per call
+    p = AgentPipeline(deps(llm), prices={"fake/m": Price(input_per_mtok=1.0, output_per_mtok=0)})
+    out = await p.answer(Q, None)
+    assert out.cost_usd == Decimal("0.0004") and out.cache_hits == 1
+    p_unpriced = AgentPipeline(deps(ScriptedLlm(plan("Apple"), reply("done"), ANSWER)))
+    assert (await p_unpriced.answer(Q, None)).cost_usd is None

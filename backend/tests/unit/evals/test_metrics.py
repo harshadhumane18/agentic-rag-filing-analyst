@@ -30,6 +30,7 @@ def ans(text: str, *, cites=(), abstained=False) -> Answer:  # type: ignore[no-u
         confidence=0.5,
         abstained=abstained,
         claims=[Claim(text=text, kind="numeric", citations=list(cites))] if cites else [],
+        final_claim=0 if cites else None,
     )
 
 
@@ -155,3 +156,96 @@ def test_note_question_uses_judge() -> None:
     assert score_question(nq, ans("margin up"), [], {}, Judgement(True, True, None)).correct
     with pytest.raises(ValueError):
         score_question(nq, ans("margin up"), [], {}, Judgement(None, None, None)).correct  # noqa: B018
+
+
+# --- metric honesty (roadmap M9 9.7) ---------------------------------------------------------
+
+NO_JUDGE = Judgement(None, None, None)
+REV = NumericExpected(value=Decimal(391035000000), unit="USD")
+
+
+def claims_answer(*texts: str, final: int | None, leader: str | None = None) -> Answer:
+    return Answer(
+        answer_markdown=" ".join(texts),
+        confidence=0.5,
+        abstained=False,
+        claims=[Claim(text=t, kind="numeric", citations=[ref(A)]) for t in texts],
+        final_claim=final,
+        leader=leader,
+    )
+
+
+def test_numeric_graded_on_final_claim_only() -> None:
+    qq = q("lookup-001", "lookup", REV)
+    hedged = claims_answer("Revenue was $391.0 billion.", "Net income was $93.7 billion.", final=1)
+    s = score_question(qq, hedged, [], {}, NO_JUDGE)
+    assert s.numeric_correct is False and s.graded_value == "Net income was $93.7 billion."
+    good = claims_answer("Revenue was $391.0 billion.", final=0)
+    assert score_question(qq, good, [], {}, NO_JUDGE).correct
+
+
+def test_no_final_claim_is_incorrect() -> None:
+    qq = q("lookup-001", "lookup", REV)
+    s = score_question(
+        qq, claims_answer("Revenue was $391.0 billion.", final=None), [], {}, NO_JUDGE
+    )
+    assert s.correct is False and s.graded_value is None
+
+
+def test_comparison_wrong_leader_incorrect() -> None:
+    qq = q(
+        "comparison-001",
+        "comparison",
+        NumericExpected(value=Decimal(330113000000), unit="USD"),
+        meta={"higher": "AAPL"},
+        tickers=["AAPL", "NVDA"],
+    )
+    names = {"AAPL": "Apple Inc.", "NVDA": "NVIDIA CORP"}
+    text = "The difference was $330.1 billion."
+    right = claims_answer(text, final=0, leader="Apple")
+    wrong = claims_answer(text, final=0, leader="NVIDIA")
+    assert score_question(qq, right, [], {}, NO_JUDGE, names=names).correct
+    assert not score_question(qq, wrong, [], {}, NO_JUDGE, names=names).correct
+    assert not score_question(
+        qq, claims_answer(text, final=0), [], {}, NO_JUDGE, names=names
+    ).correct
+
+
+def test_leader_matches_ticker_or_name() -> None:
+    from filing_analyst.evals.metrics import leader_matches
+
+    assert leader_matches("AAPL", "AAPL", "Apple Inc.")
+    assert leader_matches("Apple Inc", "AAPL", "Apple Inc.")
+    assert leader_matches("apple", "AAPL", "Apple Inc.")
+    assert not leader_matches("Microsoft", "AAPL", "Apple Inc.")
+    assert not leader_matches(None, "AAPL", "Apple Inc.")
+
+
+def test_errors_count_as_wrong() -> None:
+    qs = [q("lookup-001", "lookup", REV), q("lookup-002", "lookup", REV)]
+    good = score_question(
+        qs[0], claims_answer("Revenue was $391.0 billion.", final=0), [], {}, NO_JUDGE
+    )
+    summary = aggregate({"lookup-001": good}, qs, errors=["lookup-002"])
+    assert summary.overall["correct"].value == 0.5 and summary.overall["correct"].n == 2
+    assert summary.overall["numeric_accuracy"].n == 2
+
+
+def test_coverage_and_accuracy_when_answered() -> None:
+    qs = [
+        q("lookup-001", "lookup", REV),
+        q("lookup-002", "lookup", REV),
+        q("lookup-003", "lookup", REV),
+        q("unanswerable-001", "unanswerable", AbstainExpected(reason="advice")),
+    ]
+    right = claims_answer("Revenue was $391.0 billion.", final=0)
+    wrong = claims_answer("Revenue was $1.0 billion.", final=0)
+    scores = {
+        "lookup-001": score_question(qs[0], right, [], {}, NO_JUDGE),
+        "lookup-002": score_question(qs[1], wrong, [], {}, NO_JUDGE),
+        "lookup-003": score_question(qs[2], ans("n/a", abstained=True), [], {}, NO_JUDGE),
+        "unanswerable-001": score_question(qs[3], ans("n/a", abstained=True), [], {}, NO_JUDGE),
+    }
+    o = aggregate(scores, qs).overall
+    assert round(o["coverage"].value, 2) == 0.67 and o["coverage"].n == 3
+    assert o["accuracy_when_answered"].value == 0.5 and o["accuracy_when_answered"].n == 2

@@ -18,7 +18,8 @@ from filing_analyst.agent.state import evidence_from_dict
 from filing_analyst.answers.schema import Answer, ChunkRef
 from filing_analyst.auth.principal import Principal
 from filing_analyst.evals.golden import Question
-from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
+from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk, run_cost
+from filing_analyst.llm.config import Price
 from filing_analyst.llm.types import ChatResponse
 from filing_analyst.telemetry import get_tracer
 
@@ -26,9 +27,9 @@ from filing_analyst.telemetry import get_tracer
 class AgentPipeline:
     name = "agent"
 
-    def __init__(self, deps: AgentDeps) -> None:
+    def __init__(self, deps: AgentDeps, prices: dict[str, Price] | None = None) -> None:
         self.chat_kwargs: dict[str, Any] = {}
-        self._deps = deps
+        self._deps, self._prices = deps, prices or {}
 
     def config(self) -> dict[str, Any]:
         return {
@@ -40,7 +41,9 @@ class AgentPipeline:
             "tools": sorted(t.name for t in self._deps.registry.specs()),
         }
 
-    async def _run(self, q: Question, principal: Principal | None) -> tuple[dict[str, Any], int]:
+    async def _run(
+        self, q: Question, principal: Principal | None
+    ) -> tuple[dict[str, Any], list[ChatResponse]]:
         calls: list[ChatResponse] = []
 
         async def count(_: str, resp: ChatResponse) -> None:
@@ -60,7 +63,7 @@ class AgentPipeline:
                 {"question": q.question, "history": [], "eval_mode": True},
                 run_config(str(uuid4()), None, principal, eval_mode=True),
             )
-        return out, len(calls)
+        return out, calls
 
     async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]:
         out, _ = await self._run(q, principal)
@@ -68,15 +71,16 @@ class AgentPipeline:
 
     async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput:
         started = time.perf_counter()
-        out, n = await self._run(q, principal)
+        out, calls = await self._run(q, principal)
         usage = out.get("usage") or {}
         return PipelineOutput(
             answer=Answer.model_validate(out["answer"]),
             retrieved=_chunks(out),
-            llm_calls=n,
+            llm_calls=len(calls),
             tokens=int(usage.get("tokens", 0)),
-            cost_usd=None,
+            cost_usd=run_cost(self._prices, calls),
             latency_ms=int((time.perf_counter() - started) * 1000),
+            cache_hits=sum(r.cached for r in calls),
         )
 
 

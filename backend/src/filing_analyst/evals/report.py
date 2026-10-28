@@ -1,10 +1,13 @@
 """Deterministic markdown report for an eval run."""
 
 import math
+from decimal import Decimal
 from typing import Any
 
 METRICS = (
     "correct",
+    "coverage",
+    "accuracy_when_answered",
     "numeric_accuracy",
     "citation_precision",
     "faithfulness",
@@ -14,6 +17,7 @@ METRICS = (
     "hit@5",
     "hit@10",
     "mrr",
+    "evidence_recall@10",
 )
 
 
@@ -66,14 +70,22 @@ def render_report(
             f"| {t} | " + " | ".join(_fmt(by_type[t].get(m)) for m in cols) + " |"
             for t in sorted(by_type)
         ]
-    latencies = [r["latency_ms"] for r in results if r.get("latency_ms") is not None]
+    # a question served from the LLM cache says nothing about latency: measure the rest
+    timed = [r for r in results if r.get("latency_ms") is not None]
+    uncached = [r["latency_ms"] for r in timed if not r.get("cache_hits")]
+    hits = sum(1 for r in timed if r.get("cache_hits"))
     tokens = sum(r.get("tokens") or 0 for r in results)
+    costs = [Decimal(str(r["cost_usd"])) for r in results if r.get("cost_usd") is not None]
     lines += [
         "",
         "## Cost and latency",
         "",
-        f"- Latency: p50 {_pct(latencies, 0.5)} ms · p95 {_pct(latencies, 0.95)} ms",
+        f"- Latency: p50 {_pct(uncached, 0.5)} ms · p95 {_pct(uncached, 0.95)} ms "
+        f"(n={len(uncached)} uncached questions)",
+        f"- Cache hits: {hits} of {len(timed)} questions (excluded from latency)",
         f"- Tokens: {tokens:,}",
+        f"- Cost at list prices: ${sum(costs, Decimal(0)):.4f} "
+        f"({len(costs)} priced questions; local models are $0)",
     ]
     cal = summary.get("calibration")
     if cal:

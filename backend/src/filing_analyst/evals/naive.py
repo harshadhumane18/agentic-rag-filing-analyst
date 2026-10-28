@@ -14,8 +14,9 @@ from filing_analyst.answers.schema import Answer, ChunkRef, Claim
 from filing_analyst.auth.principal import Principal
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import Question
-from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
+from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk, run_cost
 from filing_analyst.ingest.embed import Embedder
+from filing_analyst.llm.config import Price
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.structured import structured
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass, Message
@@ -115,9 +116,10 @@ class NaivePipeline:
         llm: ChatClient,
         data_class_for: Callable[[Question], DataClass],
         chat_kwargs: dict[str, Any] | None = None,
+        prices: dict[str, Price] | None = None,
     ) -> None:
         self._retriever, self._llm, self._dc = retriever, llm, data_class_for
-        self.chat_kwargs = chat_kwargs or {}
+        self.chat_kwargs, self.prices = chat_kwargs or {}, prices or {}
 
     def config(self) -> dict[str, Any]:
         return {
@@ -134,7 +136,7 @@ class NaivePipeline:
         started = time.perf_counter()
         chunks = await self.retrieve(q, principal)
         return await answer_from_chunks(
-            self._llm, q, chunks, principal, self._dc(q), self.chat_kwargs, started
+            self._llm, q, chunks, principal, self._dc(q), self.chat_kwargs, started, self.prices
         )
 
 
@@ -146,6 +148,7 @@ async def answer_from_chunks(
     data_class: DataClass,
     chat_kwargs: dict[str, Any],
     started: float,
+    prices: dict[str, Price] | None = None,
 ) -> PipelineOutput:
     """One answer call over retrieved chunks (shared by naive and hybrid, so a benchmark
     isolates retrieval)."""
@@ -177,7 +180,8 @@ async def answer_from_chunks(
         answer=to_answer(out, chunks) if out else Answer.abstain(failure or "invalid_output"),
         retrieved=chunks,
         llm_calls=len(resps),
+        cache_hits=sum(r.cached for r in resps),
         tokens=tokens,
-        cost_usd=None,
+        cost_usd=run_cost(prices or {}, resps),
         latency_ms=int((time.perf_counter() - started) * 1000),
     )

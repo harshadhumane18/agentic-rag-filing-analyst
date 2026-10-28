@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from filing_analyst.answers.schema import Answer
+from filing_analyst.answers.schema import Answer, Claim
 from filing_analyst.auth.principal import Principal
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.golden import NumericExpected, Question
@@ -56,9 +56,14 @@ class FakePipeline:
             raise PinnedRouteUnavailableError([])
         self.asked.append(q.id)
         value = 100 + int(q.id[-3:])
-        return PipelineOutput(
-            Answer(answer_markdown=f"${value}", confidence=1, abstained=False), [], 1, 10, None, 5
+        answer = Answer(
+            answer_markdown=f"${value}",
+            claims=[Claim(text=f"${value}", kind="numeric")],
+            confidence=1,
+            abstained=False,
+            final_claim=0,  # numbers are graded on the final claim
         )
+        return PipelineOutput(answer, [], 1, 10, None, 5)
 
 
 class NoJudge:

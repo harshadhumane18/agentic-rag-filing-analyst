@@ -8,6 +8,7 @@ from filing_analyst.auth.principal import Principal
 from filing_analyst.evals.golden import Question
 from filing_analyst.evals.naive import PROMPT_VERSION, answer_from_chunks
 from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
+from filing_analyst.llm.config import Price
 from filing_analyst.llm.protocols import ChatClient
 from filing_analyst.llm.types import DataClass
 from filing_analyst.retrieval.retriever import Retriever
@@ -24,9 +25,10 @@ class HybridPipeline:
         data_class_for: Callable[[Question], DataClass],
         chat_kwargs: dict[str, Any] | None = None,
         k: int = 8,
+        prices: dict[str, Price] | None = None,
     ) -> None:
         self._retriever, self._llm, self._dc, self.k = retriever, llm, data_class_for, k
-        self.chat_kwargs = chat_kwargs or {}
+        self.chat_kwargs, self.prices = chat_kwargs or {}, prices or {}
 
     def config(self) -> dict[str, Any]:
         return {
@@ -43,5 +45,5 @@ class HybridPipeline:
         started = time.perf_counter()
         chunks = await self.retrieve(q, principal)
         return await answer_from_chunks(
-            self._llm, q, chunks, principal, self._dc(q), self.chat_kwargs, started
+            self._llm, q, chunks, principal, self._dc(q), self.chat_kwargs, started, self.prices
         )

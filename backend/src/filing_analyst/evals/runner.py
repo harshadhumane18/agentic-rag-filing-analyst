@@ -196,6 +196,11 @@ async def run_eval(
             ).scalars()
         )
     strategy = str(pipeline.config().get("strategy", "section_tables"))
+    async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
+        names = {
+            str(r.ticker): str(r.name)
+            for r in (await s.execute(text("select ticker, name from companies"))).all()
+        }
     todo = [q for q in questions[:max_questions] if q.id not in done]
 
     for q in todo:
@@ -243,10 +248,13 @@ async def run_eval(
                     ids,
                     gold,
                     primary.judgement() if primary else Judgement(None, None, None),
+                    names=names,
                 )
                 output = {
                     "answer": out.answer.model_dump(mode="json"),
                     "retrieved": [str(i) for i in ids],
+                    "cache_hits": out.cache_hits,
+                    "cost_usd": None if out.cost_usd is None else str(out.cost_usd),
                 }
                 scores, latency, tokens = asdict(sc), out.latency_ms, out.tokens
                 judged = {"primary": _verdict_json(primary), "secondary": _verdict_json(secondary)}
@@ -343,7 +351,8 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
         summary = _retrieval_summary({k: v.scores for k, v in scored.items()}, questions)
     else:
         scores = {k: Scores(**v.scores) for k, v in scored.items()}
-        summary = asdict(aggregate(scores, questions))
+        errors = sorted(r.question_id for r in rows if r.status == "error")
+        summary = asdict(aggregate(scores, questions, errors))
         primary = {
             k: v
             for k, v in ((k, _verdict((r.judge or {}).get("primary"))) for k, r in scored.items())
@@ -357,7 +366,7 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
         truth = {k: s.numeric_correct for k, s in scores.items() if s.numeric_correct is not None}
         if primary:
             summary["calibration"] = asdict(calibrate(primary, truth, secondary))
-        summary["errors"] = sorted(r.question_id for r in rows if r.status == "error")
+        summary["errors"] = errors
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         await s.execute(
             text(
