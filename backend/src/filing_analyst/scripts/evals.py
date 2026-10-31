@@ -462,7 +462,9 @@ async def nli_calibrate_cmd(build: bool, model: str | None) -> int:
     sm = make_sessionmaker(engine)
     try:
         if build:
-            llm = build_llm_client(s, sm)
+            # the LLM cache belongs to the app role (as in `run`); the worker role can't write it
+            app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
+            llm = build_llm_client(s, make_sessionmaker(make_engine(app_url)) if app_url else sm)
             provider, _, name = (model or "").partition("/")
             pin = RouteConfig(provider=provider, model=name) if model else None
             try:

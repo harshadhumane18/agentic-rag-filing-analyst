@@ -96,7 +96,8 @@ eval-followups: ## Follow-up rewriting eval (M7); MODEL=ollama/qwen2.5:7b-instru
 eval-nli: ## NLI threshold calibration → docs/reports/eval/nli-calibration.md; BUILD=1 rebuilds the set with the local model (runs on the host: the set is committed)
 	set -a; source $(ENV_FILE); set +a; llm_cfg=$$(mktemp --suffix=.yaml); \
 	sed 's|http://ollama:11434|http://localhost:11434|' $(BACKEND)/config/llm.yaml > $$llm_cfg; \
-	cd $(BACKEND) && FA_DB_WORKER_URL=$${FA_DB_WORKER_URL/@db:/@localhost:} FA_LLM_CONFIG_PATH=$$llm_cfg \
+	cd $(BACKEND) && FA_DB_WORKER_URL=$${FA_DB_WORKER_URL/@db:/@localhost:} \
+	FA_DB_APP_URL_EVAL=$${FA_DB_APP_URL_EVAL/@db:/@localhost:} FA_LLM_CONFIG_PATH=$$llm_cfg \
 	uv run python -m filing_analyst.scripts.evals nli-calibrate $(if $(BUILD),--build --model ollama/qwen2.5:7b-instruct,) > ../docs/reports/eval/nli-calibration.md; \
 	status=$$?; rm -f $$llm_cfg; exit $$status
 
