@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided context does not contain enough information to make an investment decision.\",\n  \"claims\": [\n    {\n      \"text\": \"Apple Inc. has been performing well, with its stock price increasing from $100 in September 2019 to $430 in September 2024 according to the provided data.\",\n      \"kind\": \"numeric\",\n      \"citations\": [1]\n    },\n    {\n      \"text\": \"Apple Inc. has a strong financial position, with cash and cash equivalents of $27,199 million as of September 28, 2024.\",\n      \"kind\": \"numeric\",\n      \"citations\": [7]\n    },\n    {\n      \"text\": \"The fair value of Apple Inc.'s Notes was $88.4 billion and $90.8 billion as of September 28, 2024 and September 30, 2023 respectively.\",\n      \"kind\": \"numeric\",\n      \"citations\": [2]\n    }\n  ],\n  \"final_claim\": null,\n  \"leader\": \"Apple Inc.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2265,
+  "output_tokens": 254
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 53575,
+ "cached": false
+}

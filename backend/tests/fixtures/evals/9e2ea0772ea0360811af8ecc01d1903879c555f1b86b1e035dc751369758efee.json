@@ -1,0 +1,13 @@
+{
+ "content": "{\"abstain\": true, \"abstain_reason\": \"The provided context does not contain information about Apple Inc.'s revenue for fiscal 2026.\", \"claims\": [], \"final_claim\": null, \"leader\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 197,
+  "output_tokens": 51
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 23900,
+ "cached": false
+}

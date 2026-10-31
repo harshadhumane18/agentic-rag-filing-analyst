@@ -1,0 +1,13 @@
+{
+ "content": "{\"abstain\": true, \"abstain_reason\": \"The provided context does not mention any spaceflight segment for Walmart.\", \"claims\": [], \"final_claim\": null, \"leader\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3098,
+  "output_tokens": 43
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 30723,
+ "cached": false
+}

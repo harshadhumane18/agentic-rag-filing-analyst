@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The Firm's average LCR increased during the three months ended September 30, 2024, compared with three months ended September 30, 2023, driven by dividend payments from JPMorgan Chase Bank, N.A. to the Parent Company and long-term debt issuances, largely offset by common stock repurchases and common stock dividends paid.\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    },\n    {\n      \"text\": \"Net interest income increased, driven by the impact of balance sheet mix and reinvestments in the investment securities portfolio; higher revolving balances in Card Services; higher Markets net interest income; and higher wholesale deposit balances. These factors were largely offset by lower average deposit balances in CCB and deposit margin compression across the lines of business.\",\n      \"kind\": \"numeric\",\n      \"citations\": [7]\n    }\n  ],\n  \"final_claim\": 1,\n  \"leader\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2574,
+  "output_tokens": 231
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 13803,
+ "cached": false
+}

@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"correct\": false,\n  \"faithful\": false,\n  \"unsupported_claims\": [0, 1],\n  \"rationale\": \"Claim 0 is not supported by the evidence provided as it discusses changes in LCR for JPMorgan Chase Bank, N.A., while the question asks about factors contributing to net interest income increase for JPMorgan Chase & Co. Claim 1 is partially correct but does not address all the factors mentioned in the expected answer and is not fully supported by the given evidence.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 1185,
+  "output_tokens": 109
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 6657,
+ "cached": false
+}

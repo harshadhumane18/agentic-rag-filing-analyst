@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"abstain\": true,\n  \"abstain_reason\": \"The context does not provide specific information about the net income for fiscal 2024.\",\n  \"claims\": [],\n  \"final_claim\": null,\n  \"leader\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3439,
+  "output_tokens": 56
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 5221,
+ "cached": false
+}

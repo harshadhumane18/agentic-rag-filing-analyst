@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"abstain\": false,\n  \"abstain_reason\": null,\n  \"claims\": [\n    {\n      \"text\": \"The Company’s proportion of net sales by disaggregated revenue source was generally consistent for each reportable segment in Note 13, “Segment Information and Geographic Data” for 2024, 2023 and 2022, except in Greater China, where iPhone revenue represented a moderately higher proportion of net sales.\",\n      \"kind\": \"textual\",\n      \"citations\": []\n    },\n    {\n      \"text\": \"The following table shows net sales by reportable segment for 2024, 2023 and 2022 (dollars in millions):\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    },\n    {\n      \"text\": \"Table: Net sales disaggregated by significant products and services for 2024, 2023 and 2022 were as follows (in millions)\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    }\n  ],\n  \"final_claim\": 1,\n  \"leader\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2978,
+  "output_tokens": 252
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 13243,
+ "cached": false
+}

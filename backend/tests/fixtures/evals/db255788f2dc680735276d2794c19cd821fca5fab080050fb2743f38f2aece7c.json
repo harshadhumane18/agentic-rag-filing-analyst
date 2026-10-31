@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided context does not contain information about Apple Inc.'s net cash from operating activities for fiscal 2024.\",\n  \"claims\": [],\n  \"final_claim\": null,\n  \"leader\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3163,
+  "output_tokens": 62
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 6273,
+ "cached": false
+}

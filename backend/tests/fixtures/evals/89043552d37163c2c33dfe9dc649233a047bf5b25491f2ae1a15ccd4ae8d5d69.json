@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"correct\": true,\n  \"faithful\": true,\n  \"unsupported_claims\": [],\n  \"rationale\": \"The candidate answer closely mirrors the expected answer in substance, covering all key points: increased costs due to trade restrictions, need for changing suppliers, restructuring business relationships and operations, and ceasing to offer affected products. The cited evidence supports each claim made in the candidate's response.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 630,
+  "output_tokens": 84
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 55984,
+ "cached": false
+}
