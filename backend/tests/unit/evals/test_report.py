@@ -112,3 +112,8 @@ def test_report_latency_excludes_cached() -> None:
     md = render_report(RUN, SUMMARY, rows)
     assert "p50 4000 ms" in md and "(n=1 uncached questions)" in md
     assert "Cache hits: 1 of 2 questions" in md and "$0.0030" in md
+
+
+def test_report_counts_unscorable_retrieval() -> None:
+    md = render_report(RUN, {**SUMMARY, "gold_incomplete": ["comparison-003", "lookup-009"]}, [])
+    assert "2 questions unscorable for retrieval" in md and "`comparison-003`" in md

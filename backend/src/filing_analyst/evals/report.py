@@ -111,6 +111,16 @@ def render_report(
     )
     if wrong:
         lines += ["", "## Incorrect answers (first 10)", ""] + [f"- `{q}`" for q in wrong[:10]]
+    if summary.get("gold_incomplete"):
+        ids = summary["gold_incomplete"]
+        lines += [
+            "",
+            "## Retrieval coverage of the grader",
+            "",
+            f"{len(ids)} questions unscorable for retrieval (a company's gold evidence couldn't "
+            "be located, so hit@k is not computed rather than scored on one side): "
+            + ", ".join(f"`{q}`" for q in ids),
+        ]
     if summary.get("errors"):
         lines += ["", "## Errors", ""] + [f"- `{q}`" for q in summary["errors"]]
     return "\n".join(lines) + "\n"

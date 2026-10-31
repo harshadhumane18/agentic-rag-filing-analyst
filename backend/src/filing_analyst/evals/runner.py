@@ -241,6 +241,7 @@ async def run_eval(
                     "mrr": mrr(ids, gold),
                     "recall_at_10": evidence_recall_at_k(ids, gold, 10),
                     "gold_n": sum(len(g) for g in gold.values()),
+                    "gold_incomplete": any(not g for g in gold.values()),
                 }
             else:
                 out = await pipeline.answer(q, principal)
@@ -366,6 +367,9 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
     scored = {r.question_id: r for r in rows if r.status == "scored"}
     if tier == "retrieval":
         summary = _retrieval_summary({k: v.scores for k, v in scored.items()}, questions)
+        summary["gold_incomplete"] = sorted(
+            k for k, v in scored.items() if v.scores.get("gold_incomplete")
+        )
     else:
         scores = {k: Scores(**v.scores) for k, v in scored.items()}
         errors = sorted(r.question_id for r in rows if r.status == "error")
@@ -384,6 +388,7 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
         if primary:
             summary["calibration"] = asdict(calibrate(primary, truth, secondary))
         summary["errors"] = errors
+        summary["gold_incomplete"] = sorted(k for k, sc in scores.items() if sc.gold_incomplete)
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         await s.execute(
             text(

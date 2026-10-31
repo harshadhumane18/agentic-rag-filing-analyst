@@ -66,6 +66,18 @@ def extract_numbers(text: str) -> list[ParsedNumber]:
     return out
 
 
+def written_numbers(text: str) -> list[Decimal]:
+    """Figures as written, before scale words ("$391.0 billion" -> 391.0; "(1,234)" -> -1234)."""
+    out = []
+    for m in _NUM.finditer(text):
+        try:
+            value = Decimal(m.group("num").replace(",", ""))
+        except InvalidOperation:
+            continue
+        out.append(-value if m.group("neg") and m.group("close") else value)
+    return out
+
+
 def mask_numbers(text: str) -> str:
     """Every figure (with its currency, scale and unit words) replaced by "X"."""
 

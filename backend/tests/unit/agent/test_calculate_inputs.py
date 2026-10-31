@@ -49,3 +49,8 @@ def test_prefix_of_a_number_refused() -> None:
 def test_two_numbers_refused() -> None:
     with pytest.raises(CalcError):
         resolve("12 and 13", "Items 12 and 13.")
+
+
+def test_value_as_written_before_its_scale_word() -> None:
+    # "391.0" is literally in "$391.0 billion"; the calculator works in figures as written
+    assert resolve("391.0", "Total net sales were $391.0 billion.") == Decimal("391.0")

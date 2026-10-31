@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from filing_analyst.agent.calc_expr import CalcError
 from filing_analyst.agent.state import Evidence
 from filing_analyst.agent.tools.registry import Tool, ToolContext, ToolResult, TransientToolError
-from filing_analyst.answers.numbers import extract_numbers
+from filing_analyst.answers.numbers import written_numbers
 from filing_analyst.answers.schema import CalcRef, FactRefModel
 
 _VAR = r"^([a-z][a-z0-9_]{0,19}|E\d+)$"
@@ -70,12 +70,13 @@ def _resolve(var: str, inp: CalcInput, evidence: dict[str, Evidence]) -> Decimal
     if isinstance(ev.ref, FactRefModel | CalcRef):
         return ev.ref.value if isinstance(ev.ref, FactRefModel) else ev.ref.result
     # the value must be one whole number of the passage, parsed the same way on both sides
-    given = extract_numbers(inp.value or "")
+    # (as written: "391.0" is in "$391.0 billion"; scale words aren't applied on either side)
+    given = written_numbers(inp.value or "")
     if len(given) != 1:
         raise CalcError("forbidden", f"value for {var!r} must be one number from the passage")
-    if given[0].value not in {n.value for n in extract_numbers(ev.text)}:
+    if given[0] not in set(written_numbers(ev.text)):
         raise CalcError("forbidden", f"value for {var!r} must appear in {inp.evidence_id}")
-    return given[0].value
+    return given[0]
 
 
 async def calculate(ctx: ToolContext, a: CalcArgs) -> ToolResult:

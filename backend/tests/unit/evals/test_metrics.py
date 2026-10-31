@@ -249,3 +249,43 @@ def test_coverage_and_accuracy_when_answered() -> None:
     o = aggregate(scores, qs).overall
     assert round(o["coverage"].value, 2) == 0.67 and o["coverage"].n == 3
     assert o["accuracy_when_answered"].value == 0.5 and o["accuracy_when_answered"].n == 2
+
+
+def test_errors_do_not_count_as_refusals() -> None:
+    qs = [
+        q(f"unanswerable-00{i}", "unanswerable", AbstainExpected(reason="advice")) for i in (1, 2)
+    ]
+    refused = score_question(qs[0], ans("n/a", abstained=True), [], {}, NO_JUDGE)
+    o = aggregate({"unanswerable-001": refused}, qs, errors=["unanswerable-002"]).overall
+    assert o["abstention_recall"].value == 0.5 and o["abstention_recall"].n == 2
+    assert o["abstention_precision"].n == 1  # a crash is not an abstention
+    assert o["correct"].value == 0.5
+
+
+def test_errors_are_unanswered_not_wrong_answers() -> None:
+    qs = [q("lookup-001", "lookup", REV), q("lookup-002", "lookup", REV)]
+    good = score_question(
+        qs[0], claims_answer("Revenue was $391.0 billion.", final=0), [], {}, NO_JUDGE
+    )
+    o = aggregate({"lookup-001": good}, qs, errors=["lookup-002"]).overall
+    assert o["coverage"].value == 0.5 and o["accuracy_when_answered"].n == 1
+
+
+def test_one_sided_gold_is_unscorable_not_a_hit() -> None:
+    groups = {"apple": {A}, "nvidia": set()}  # NVIDIA's evidence couldn't be located
+    assert hit_at_k([A], groups, 5) is None
+    qq = q("comparison-001", "comparison", REV)
+    s = score_question(qq, ans("n/a", abstained=True), [A], groups, NO_JUDGE)
+    assert s.hit_at_10 is None and s.gold_incomplete
+
+
+def test_leader_name_variants() -> None:
+    from filing_analyst.evals.metrics import leader_matches
+
+    assert leader_matches("ExxonMobil", "XOM", "EXXON MOBIL CORP")
+    assert leader_matches("Schlumberger", "SLB", "SCHLUMBERGER LIMITED/NV")
+    assert leader_matches("The Home Depot", "HD", "HOME DEPOT, INC.")
+    assert leader_matches("J.P. Morgan", "JPM", "JPMORGAN CHASE & CO")
+    assert leader_matches("Google", "GOOGL", "Alphabet Inc.")
+    assert not leader_matches("Chevron", "XOM", "EXXON MOBIL CORP")
+    assert not leader_matches("Ex", "XOM", "EXXON MOBIL CORP")  # too short to mean anything

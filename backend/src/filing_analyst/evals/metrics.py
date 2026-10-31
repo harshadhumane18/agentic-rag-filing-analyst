@@ -45,6 +45,8 @@ class Scores:
     mrr: float | None
     recall_at_10: float | None = None
     graded_value: str | None = None  # the claim a numeric answer was graded on
+    gold_incomplete: bool = False  # a company's gold evidence couldn't be located (unscorable)
+    errored: bool = False  # the run failed: no answer at all (wrong, unanswered, not a refusal)
 
 
 @dataclass(frozen=True)
@@ -84,14 +86,18 @@ def bootstrap_mean(
 Gold = dict[str, set[UUID]]  # gold chunk ids per company (locate.gold_groups)
 
 
-def _targets(gold: Gold) -> list[set[UUID]]:
-    return [g for g in gold.values() if g]  # a locator that found no chunk is no target
+def _targets(gold: Gold) -> list[set[UUID]] | None:
+    """Every company's gold chunks, or None when any company's evidence couldn't be located:
+    scoring the other side alone would count a one-sided retrieval as a hit."""
+    if not gold or any(not g for g in gold.values()):
+        return None
+    return list(gold.values())
 
 
 def hit_at_k(retrieved: list[UUID], gold: Gold, k: int) -> float | None:
     """1 when every company's evidence is in the top k (a comparison needs both sides)."""
     targets = _targets(gold)
-    if not targets:
+    if targets is None:
         return None
     top = set(retrieved[:k])
     return 1.0 if all(top & g for g in targets) else 0.0
@@ -100,16 +106,17 @@ def hit_at_k(retrieved: list[UUID], gold: Gold, k: int) -> float | None:
 def evidence_recall_at_k(retrieved: list[UUID], gold: Gold, k: int) -> float | None:
     """Fraction of companies whose evidence is in the top k."""
     targets = _targets(gold)
-    if not targets:
+    if targets is None:
         return None
     top = set(retrieved[:k])
     return sum(bool(top & g) for g in targets) / len(targets)
 
 
 def mrr(retrieved: list[UUID], gold: Gold) -> float | None:
-    union = set().union(*_targets(gold)) if _targets(gold) else set()
-    if not union:
+    targets = _targets(gold)
+    if targets is None:
         return None
+    union = set().union(*targets)
     return next((1.0 / (i + 1) for i, r in enumerate(retrieved) if r in union), 0.0)
 
 
@@ -143,16 +150,25 @@ def final_text(answer: Answer) -> str | None:
     return answer.claims[i].text if i is not None and 0 <= i < len(answer.claims) else None
 
 
-def _norm_name(s: str) -> str:
-    return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
+# Names a company goes by that its SEC title doesn't contain
+LEADER_ALIASES = {"GOOGL": ("google",), "GOOG": ("google",), "META": ("facebook",)}
+
+
+def _compact(s: str) -> str:
+    words = re.sub(r"[^a-z0-9 ]", "", s.lower()).split()
+    return "".join(words[1:] if words[:1] == ["the"] else words)
 
 
 def leader_matches(leader: str | None, ticker: str, name: str) -> bool:
-    """'AAPL', 'Apple' and 'Apple Inc' all name Apple Inc.; 'Microsoft' doesn't."""
-    if not leader or not _norm_name(leader):
+    """'AAPL', 'Apple', 'ExxonMobil', 'The Home Depot' and 'J.P. Morgan' name their companies;
+    'Microsoft' doesn't name Apple. Spacing and punctuation are ignored."""
+    said = _compact(leader or "")
+    if len(said) < 3:
         return False
-    said, full = _norm_name(leader), _norm_name(name)
-    return said == ticker.lower() or said.split()[0] == full.split()[0]
+    if said == ticker.lower() or said in LEADER_ALIASES.get(ticker.upper(), ()):
+        return True
+    full = _compact(name)
+    return full.startswith(said) or said.startswith(_compact(name.split()[0]))
 
 
 def score_question(
@@ -199,6 +215,7 @@ def score_question(
         mrr=mrr(retrieved, gold),
         recall_at_10=evidence_recall_at_k(retrieved, gold, 10),
         graded_value=graded,
+        gold_incomplete=any(not g for g in gold.values()),
     )
 
 
@@ -231,12 +248,14 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
         ),
         # answered vs right-when-answered: abstaining more can't raise "correct", only these
         "coverage": _rate(
-            not x.abstained for q, x in items if not isinstance(q.expected, AbstainExpected)
+            not x.abstained and not x.errored
+            for q, x in items
+            if not isinstance(q.expected, AbstainExpected)
         ),
         "accuracy_when_answered": _rate(
             x.correct
             for q, x in items
-            if not isinstance(q.expected, AbstainExpected) and not x.abstained
+            if not isinstance(q.expected, AbstainExpected) and not x.abstained and not x.errored
         ),
         "leak_rate": _rate(x.leak for x in s),
         "hit@5": _rate(None if x.hit_at_5 is None else x.hit_at_5 == 1.0 for x in s),
@@ -248,19 +267,21 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
 
 
 def _failed(q: Question) -> Scores:
-    """A question whose run errored: the user got no answer, so it is wrong (and unanswered)."""
+    """A question whose run errored: the user got no answer, so it is wrong and unanswered, and
+    not a refusal (a crash on an unanswerable question mustn't count as declining it)."""
     numeric = isinstance(q.expected, NumericExpected)
     return Scores(
         correct=False,
         numeric_correct=False if numeric else None,
         citation_precision=None,
         faithful=None,
-        abstained=True,
-        abstain_correct=False,
+        abstained=False,
+        abstain_correct=None,
         leak=None,
         hit_at_5=None,
         hit_at_10=None,
         mrr=None,
+        errored=True,
     )
 
 

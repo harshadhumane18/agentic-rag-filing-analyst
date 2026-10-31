@@ -201,3 +201,58 @@ def test_asks_for_computation() -> None:
         assert asks_for_computation(q), q
     for q in ("What was Apple's revenue in fiscal 2024?", "What risks does Apple describe?"):
         assert not asks_for_computation(q), q
+
+
+# --- final review fixes ------------------------------------------------------------------------
+
+
+def rendered_table() -> str:
+    from filing_analyst.ingest.tables import Cell, ParsedTable, TableRow, render_table
+
+    row = TableRow("Total net sales", [Cell("391,035", Decimal(391035)), Cell("383,285", None)])
+    t = ParsedTable(
+        caption="CONSOLIDATED STATEMENTS OF OPERATIONS",
+        header=[["2024", "2023"]],
+        rows=[row],
+        scale=10**6,
+        unit="USD",
+        plain_text="",
+    )
+    return render_table(t)
+
+
+def test_scale_from_rendered_table_header() -> None:
+    # real table chunks carry "(scale: millions; USD)", the ingest renderer's header
+    table = chunk(rendered_table())
+    assert kept("Apple's total net sales were $391.0 billion in fiscal 2024.", table)
+    assert not kept("Apple's total net sales were $391.0 million in fiscal 2024.", table)
+
+
+def test_eps_phrasings_name_eps_not_net_income() -> None:
+    eps = fact("6.08", metric="eps_diluted", unit="USD/shares")
+    ni = fact("93736000000", metric="net_income")
+    assert kept(
+        "Net income was $93.7 billion, or $6.08 per diluted share, in fiscal 2024.", ni, eps
+    )
+    assert kept("Net income per diluted share was $6.08 in fiscal 2024.", eps)
+
+
+def test_non_change_words_are_not_directions() -> None:
+    from filing_analyst.answers.semantics import direction
+
+    assert direction("Revenue from customer contracts was $391.0 billion.") is None
+    assert direction("The amount falls within the range.") is None
+    assert direction("Margins contracted in 2024.") == "down"
+
+
+def test_dates_are_not_claim_numbers() -> None:
+    from filing_analyst.agent.verify import claim_numbers
+
+    nums = claim_numbers(
+        "For the fiscal year ended September 28, 2024, revenue was $391.0 billion."
+    )
+    assert [n.value for n in nums] == [Decimal("391.0e9")]
+    assert claim_numbers("As of Dec. 31, 2024, assets were $5 billion.")[0].value == Decimal("5e9")
+    assert kept(
+        "For the fiscal year ended September 28, 2024, revenue was $391.0 billion.", fact(REV_2024)
+    )

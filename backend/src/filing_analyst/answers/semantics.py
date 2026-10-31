@@ -32,7 +32,18 @@ METRIC_PHRASES: dict[str, tuple[str, ...]] = {
         "operating loss",
     ),
     "gross_profit": ("gross profit",),
-    "eps_diluted": ("eps", "earnings per share", "diluted eps", "diluted earnings per share"),
+    "eps_diluted": (
+        "eps",
+        "earnings per share",
+        "diluted eps",
+        "diluted earnings per share",
+        "earnings per diluted share",
+        "net income per share",
+        "net income per diluted share",
+        "per diluted share",
+        "per basic share",
+        "per share",
+    ),
     "total_assets": ("total assets", "assets"),
     "total_liabilities": ("total liabilities", "liabilities"),
     "stockholders_equity": (
@@ -68,8 +79,9 @@ _YEAR = re.compile(r"(?<![\d,.$])\b((?:19|20)\d{2})\b(?![\d,])")
 
 # Change over time only: comparatives ("higher than") and "up"/"down" ("up to") are excluded.
 _DOWN = re.compile(
-    r"\b(?:fell|falls?|declin(?:ed|es?|ing)|decreas(?:ed|es?|ing)|dropp?(?:ed|s)?"
-    r"|shrank|shrinks?|contract(?:ed|s))\b",
+    # verb forms only: "contracts" (agreements) and "falls within" aren't changes
+    r"\b(?:fell|declin(?:ed|es?|ing)|decreas(?:ed|es?|ing)|dropp?(?:ed|s)?"
+    r"|shrank|shrinks?|contracted)\b",
     re.I,
 )
 _UP = re.compile(
@@ -85,7 +97,11 @@ _COMPUTE = re.compile(
     r"|free cash flow|\bchanged? (?:in|from)\b|\b(?:increase|decrease)d? by\b",
     re.I,
 )
-_HEADER = re.compile(r"\bin\s+(thousands|millions|billions)\b", re.I)
+# "(scale: millions; USD)" is the header ingest writes on every table chunk (ingest/tables.py);
+# "in millions" covers prose captions
+_HEADER = re.compile(
+    r"\(scale:\s*(thousands|millions|billions)\b|\bin\s+(thousands|millions|billions)\b", re.I
+)
 _HEADER_SCALE = {"thousands": 10**3, "millions": 10**6, "billions": 10**9}
 
 
@@ -123,10 +139,11 @@ def direction(text: str) -> Direction | None:
 def table_scales(chunk_text: str) -> tuple[Decimal, ...]:
     """Scales a filing passage's bare numbers may be read at: the table header's unit only.
     Per-share cells sit unscaled inside "in millions, except per share" tables, so 1 is kept."""
-    m = _HEADER.search(chunk_text[:400])
+    m = _HEADER.search(chunk_text[:600])
     if m is None:
         return (Decimal(1),)
-    return (Decimal(1), Decimal(_HEADER_SCALE[m.group(1).lower()]))
+    word = (m.group(1) or m.group(2)).lower()
+    return (Decimal(1), Decimal(_HEADER_SCALE[word]))
 
 
 def asks_for_computation(question: str) -> bool:

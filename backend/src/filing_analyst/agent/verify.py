@@ -59,7 +59,9 @@ def _key(ref: EvidenceRef) -> tuple[str, str]:
 # Identifiers that contain digits but assert nothing: forms, quarters, fiscal years, items.
 _FORM_PERIOD = re.compile(
     r"\b(?:10-[KQ](?:/A)?|8-K|20-F|S-1|DEF\s?14A|Q[1-4]|H[12]|FY\s?'?\d{2,4}"
-    r"|(?:Item|Note|Part)\s+\d+[A-Z]?)\b",
+    r"|(?:Item|Note|Part)\s+\d+[A-Z]?)\b"
+    # the day in a date ("September 28, 2024", "Dec. 31, 2024"); the year is ignored below
+    r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?=,?\s+\d{4})",
     re.I,
 )
 
