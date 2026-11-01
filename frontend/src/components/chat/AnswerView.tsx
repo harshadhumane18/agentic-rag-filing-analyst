@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleCheck, FileQuestion, NotebookPen } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "@/components/SafeMarkdown";
 
 import { citationRefs } from "@/lib/citations";
 import { outcome } from "@/lib/outcomes";
@@ -18,7 +18,7 @@ function Abstained({ answer }: { answer: Answer }) {
       <div className="min-w-0">
         <p className="font-semibold text-ink">{o.title}</p>
         <div className="mt-1 max-w-[68ch] text-[15px] leading-relaxed text-ink-2">
-          <ReactMarkdown>{answer.answer_markdown || o.text}</ReactMarkdown>
+          <SafeMarkdown>{answer.answer_markdown || o.text}</SafeMarkdown>
         </div>
         {answer.abstain_reason && <p className="mt-2 text-xs text-ink-3">Reason: {answer.abstain_reason}</p>}
       </div>
@@ -42,7 +42,7 @@ export function AnswerView({ answer, onCite }: { answer: Answer; onCite: (ref: E
   return (
     <div>
       <div className="filing-prose">
-        <ReactMarkdown
+        <SafeMarkdown
           components={{
             a: ({ href, children }) => {
               const n = href?.startsWith("#cite-") ? Number(href.slice(6)) : NaN;
@@ -68,7 +68,7 @@ export function AnswerView({ answer, onCite }: { answer: Answer; onCite: (ref: E
           }}
         >
           {markdown}
-        </ReactMarkdown>
+        </SafeMarkdown>
       </div>
       {footnotes.length > 0 && (
         <div className="mt-5">

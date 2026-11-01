@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, PanelLeft, RotateCw, ShieldCheck } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "@/components/SafeMarkdown";
 
 import { AnswerView } from "@/components/chat/AnswerView";
 import { ApprovalCard } from "@/components/chat/ApprovalCard";
@@ -85,7 +85,7 @@ function PastReply({ entry, onCite, onResume }: { entry: Entry; onCite: (r: Evid
   if (entry.reply) {
     return (
       <div className="filing-prose">
-        <ReactMarkdown>{entry.reply.content}</ReactMarkdown>
+        <SafeMarkdown>{entry.reply.content}</SafeMarkdown>
       </div>
     );
   }

@@ -98,13 +98,41 @@ def check_input(text: str, companies: Iterable[Company], context: str = "") -> G
     return GuardResult(True)
 
 
+_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_HTML = re.compile(r"<\s*/?\s*[a-z][^>]*>", re.I)
+_AUTOLINK = re.compile(r"<https?://[^>\s]+>", re.I)
+_LINK = re.compile(r"\[([^\]]*)\]\((?!#)[^)]*\)")  # [text](url), but not [1](#cite-1)
+_URL = re.compile(r"\bhttps?://\S+", re.I)
+
+
+def _strip_exfiltration(markdown: str) -> tuple[str, list[str]]:
+    """Answers are rendered for a browser: a planted instruction could make the model write an
+    image or link whose URL carries conversation data. Keep the words, drop every URL."""
+    actions = []
+    markdown, n_img = _IMAGE.subn(lambda m: m.group(1), markdown)
+    markdown, n_auto = _AUTOLINK.subn("[link removed]", markdown)
+    markdown, n_html = _HTML.subn("", markdown)
+    markdown, n_link = _LINK.subn(lambda m: m.group(1), markdown)
+    markdown, n_url = _URL.subn("[link removed]", markdown)
+    if n_img:
+        actions.append(f"images_removed:{n_img}")
+    if n_auto + n_link + n_url:
+        actions.append(f"links_removed:{n_auto + n_link + n_url}")
+    if n_html:
+        actions.append(f"html_removed:{n_html}")
+    return markdown, actions
+
+
 def check_output(markdown: str) -> tuple[str, list[str]]:
-    """Redact personal data an answer might echo from a passage; refuse advice phrasing."""
+    """Redact personal data an answer might echo from a passage, drop images, links and HTML,
+    refuse advice phrasing."""
     actions: list[str] = []
     if re.search(
         r"\b(you should|i recommend|we recommend) (buy|sell|hold|short)\b", markdown, re.I
     ):
         return ADVICE_REFUSAL, ["advice_removed"]
+    markdown, stripped = _strip_exfiltration(markdown)
+    actions += stripped
     redacted, n = _PII.redact(markdown)
     if n:
         actions.append(f"pii_redacted:{n}")
