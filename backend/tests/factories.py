@@ -88,9 +88,7 @@ async def add_api_key(
             )
         ).scalar_one()
         await c.execute(
-            text(
-                "insert into memberships (user_id, tenant_id, role) values (:s, :t, 'analyst')"
-            ),
+            text("insert into memberships (user_id, tenant_id, role) values (:s, :t, 'analyst')"),
             {"s": service, "t": tenant_id},
         )
         await c.execute(

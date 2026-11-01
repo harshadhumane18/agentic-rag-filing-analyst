@@ -1,5 +1,7 @@
 """Password login, logout, and identity endpoints (server-side sessions)."""
 
+import asyncio
+import hashlib
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -9,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from filing_analyst.api.errors import ApiError
-from filing_analyst.auth.passwords import DUMMY_HASH, verify_password
+from filing_analyst.auth.passwords import DUMMY_HASH, verify_password_async
 from filing_analyst.auth.principal import (
     SESSION_COOKIE,
     Principal,
@@ -34,18 +36,56 @@ class LoginIn(BaseModel):
     team: str | None = Field(default=None, max_length=100)
 
 
+def _login_slots(request: Request) -> asyncio.Semaphore:
+    state = request.app.state
+    if getattr(state, "login_slots", None) is None:
+        state.login_slots = asyncio.Semaphore(state.settings.login_hash_concurrency)
+    slots: asyncio.Semaphore = state.login_slots
+    return slots
+
+
+def email_hash(email: str) -> bytes:
+    """Failed sign-ins are counted per email without storing the email."""
+    return hashlib.sha256(email.strip().lower().encode()).digest()
+
+
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
     sm = request.app.state.sessionmaker
+    ip = request.client.host if request.client else "unknown"
+    eh = email_hash(body.email)
     async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+        wait = await s.scalar(
+            text("select auth.login_wait(:ip, :eh, :em, :im)"),
+            {
+                "ip": ip,
+                "eh": eh,
+                "em": settings.login_email_max_failures,
+                "im": settings.login_ip_max_failures,
+            },
+        )
         row = (
             await s.execute(
                 text("select user_id, password_hash from auth.login_lookup(:e)"), {"e": body.email}
             )
         ).first()
-    if not verify_password(row.password_hash if row else DUMMY_HASH, body.password) or row is None:
+    if wait:
+        raise ApiError(
+            429,
+            "too_many_attempts",
+            f"Too many failed sign-ins. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+    stored = row.password_hash if row else DUMMY_HASH
+    if not await verify_password_async(stored, body.password, _login_slots(request)) or row is None:
+        async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+            await s.execute(
+                text("select auth.record_login_failure(:ip, :eh)"), {"ip": ip, "eh": eh}
+            )
         raise invalid_credentials()
+    async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+        await s.execute(text("select auth.clear_login_failures(:eh)"), {"eh": eh})
     user_id = UUID(str(row.user_id))
 
     async with tenant_session(sm, tenant_id=None, user_id=user_id) as s:

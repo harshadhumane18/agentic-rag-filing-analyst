@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     retrieval_config_path: Path = Path("config/retrieval.yaml")
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)
+    # failed sign-ins in 15 minutes before a progressive lockout (per email) or a pause (per IP)
+    login_email_max_failures: int = Field(default=5, ge=1)
+    login_ip_max_failures: int = Field(default=30, ge=1)
+    login_hash_concurrency: int = Field(default=4, ge=1)  # argon2 verifications at once
     # every MCP tool call, per API key and per team (search and fact lookups are cheap but
     # unbounded otherwise)
     rate_mcp_per_key_per_min: int = Field(default=30, ge=1)
