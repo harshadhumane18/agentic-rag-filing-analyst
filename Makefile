@@ -83,6 +83,9 @@ eval-full: ## Full eval; resume with RUN=<id>
 eval-report: ## Write the report for RUN=<id> to docs/reports/eval/
 	mkdir -p docs/reports/eval && docker compose run --rm -T worker python -m filing_analyst.scripts.evals report --run-id $(RUN) > docs/reports/eval/$(shell date +%F)-$(RUN).md
 
+load: ## Load test: 30 concurrent /ask against the run caps (scripted LLM) — numbers for docs/reports/load.md
+	cd backend && uv run pytest -s -m perf tests/integration/agent/test_load.py
+
 eval-retrieval-latency: ## Retrieval latency budget (p95 < 1.5 s) — run on an idle machine
 	cd backend && uv run pytest -s -m perf tests/integration/retrieval/test_retriever.py
 
