@@ -24,7 +24,7 @@ def client_ip(request: Request) -> str:
     for hop in reversed(hops):
         if not _in(hop, trusted):
             return hop
-    return peer
+    return hops[0] if hops else peer  # every hop private (local docker): the original client
 
 
 @lru_cache(maxsize=8)
