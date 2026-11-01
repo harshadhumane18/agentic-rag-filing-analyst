@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)
     # failed sign-ins in 15 minutes before a progressive lockout (per email) or a pause (per IP)
+    # request bodies are capped in ASGI, before parsing; notes (multipart) get the larger cap
+    max_body_bytes: int = Field(default=64 * 1024, ge=1024)
+    max_upload_bytes: int = Field(default=2_200_000, ge=1024)
+    max_pdf_pages: int = Field(default=200, ge=1)
+    pdf_timeout_s: float = Field(default=20.0, gt=0)
+    pdf_memory_mb: int = Field(default=512, ge=64)
     rate_resume_per_user_per_min: int = Field(default=6, ge=1)
     rate_resume_per_team_per_min: int = Field(default=30, ge=1)
     login_email_max_failures: int = Field(default=5, ge=1)

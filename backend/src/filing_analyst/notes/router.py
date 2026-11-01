@@ -17,7 +17,7 @@ from filing_analyst.auth.principal import Principal, get_principal, principal_se
 from filing_analyst.config import Settings
 from filing_analyst.jobs.queue import enqueue
 from filing_analyst.notes.pipeline import note_path
-from filing_analyst.notes.safety import extract_text
+from filing_analyst.notes.safety import PdfRejected, extract_pdf, extract_text, is_pdf
 
 router = APIRouter(prefix="/api/v1/notes", tags=["notes"])
 MAX_BYTES = 2 * 1024 * 1024
@@ -65,10 +65,26 @@ async def upload_note(
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ApiError(413, "note_too_large", "Notes are limited to 2 MB.")
-    try:  # PDF parsing is CPU-bound: keep it off the event loop
-        body = await asyncio.to_thread(
-            extract_text, raw, file.filename or "", file.content_type or ""
-        )
+    name, mime = file.filename or "", file.content_type or ""
+    try:
+        if is_pdf(name, mime):  # a child process with page, memory and time limits
+            body = await asyncio.to_thread(
+                extract_pdf,
+                raw,
+                settings.max_pdf_pages,
+                settings.pdf_timeout_s,
+                settings.pdf_memory_mb,
+            )
+        else:
+            body = await asyncio.to_thread(extract_text, raw, name, mime)
+    except PdfRejected as exc:
+        if exc.reason == "not_a_pdf":
+            raise ApiError(415, "unsupported_media", "That file is not a PDF.") from exc
+        if exc.reason == "too_many_pages":
+            raise ApiError(
+                413, "too_many_pages", f"PDF notes are limited to {settings.max_pdf_pages} pages."
+            ) from exc
+        raise ApiError(422, "unreadable_pdf", "The PDF could not be read.") from exc
     except UnicodeDecodeError as exc:
         raise ApiError(422, "invalid_encoding", "Text notes must be UTF-8.") from exc
     except PyPdfError as exc:

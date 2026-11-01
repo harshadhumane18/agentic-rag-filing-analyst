@@ -4,10 +4,10 @@ PiiRedactor: emails, phone numbers, US SSNs, Luhn-valid card numbers.
 InjectionScanner: heuristic prompt-injection markers; flagged notes are still ingested.
 """
 
-import io
 import re
-
-from pypdf import PdfReader
+import resource
+import subprocess
+import sys
 
 from filing_analyst.agent.normalize import scan_variants
 
@@ -78,12 +78,53 @@ class InjectionScanner:
 TEXT_TYPES = {".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown"}
 
 
+PDF_WORKER = ["-m", "filing_analyst.notes.pdf_worker"]  # tests swap in a stand-in
+
+
+class PdfRejected(Exception):
+    def __init__(self, reason: str) -> None:  # not_a_pdf | too_many_pages | unreadable
+        super().__init__(reason)
+        self.reason = reason
+
+
+def is_pdf(filename: str, mime: str) -> bool:
+    return filename.lower().endswith(".pdf") or mime == "application/pdf"
+
+
+def extract_pdf(raw: bytes, max_pages: int, timeout_s: float, memory_mb: int) -> str:
+    """Text of a PDF, parsed in a child process with a memory cap and a timeout (blocking: call
+    it in a thread). Raises PdfRejected."""
+    if not raw.startswith(b"%PDF-"):
+        raise PdfRejected("not_a_pdf")
+
+    def limit_memory() -> None:  # runs in the child, before it parses anything
+        cap = memory_mb * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+
+    try:
+        done = subprocess.run(  # noqa: S603 - our own interpreter and module, no shell
+            [sys.executable, *PDF_WORKER, str(max_pages)],
+            input=raw,
+            capture_output=True,
+            timeout=timeout_s,
+            preexec_fn=limit_memory,  # noqa: PLW1509 - setrlimit only; no threads touched
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise PdfRejected("unreadable") from exc
+    if done.returncode == 3:
+        raise PdfRejected("too_many_pages")
+    if done.returncode != 0:
+        raise PdfRejected("unreadable")
+    return done.stdout.decode("utf-8", errors="replace")
+
+
 def extract_text(raw: bytes, filename: str, mime: str) -> str:
-    """Raises UnicodeDecodeError for non-UTF-8 text and ValueError for unsupported types."""
+    """Raises UnicodeDecodeError for non-UTF-8 text and ValueError for unsupported types. PDFs
+    go through extract_pdf (the upload route), never here."""
     name = filename.lower()
-    if name.endswith(".pdf") or mime == "application/pdf":
-        reader = PdfReader(io.BytesIO(raw))
-        return "\n\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    if is_pdf(filename, mime):
+        raise ValueError("PDFs are extracted by extract_pdf")
     if any(name.endswith(ext) for ext in TEXT_TYPES) or mime in ("text/plain", "text/markdown"):
         return raw.decode("utf-8")
     raise ValueError(f"unsupported note type: {filename} ({mime})")

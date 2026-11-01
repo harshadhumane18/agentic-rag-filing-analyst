@@ -11,6 +11,7 @@ from opentelemetry.sdk.trace.export import SpanExporter
 
 from filing_analyst.agent import router as agent_router
 from filing_analyst.api import health
+from filing_analyst.api.body_limit import BodyLimitMiddleware
 from filing_analyst.api.errors import install_error_handlers
 from filing_analyst.api.middleware import RequestIdMiddleware
 from filing_analyst.auth import api_keys_router
@@ -62,6 +63,12 @@ def create_app(
     install_error_handlers(app)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(MetricsMiddleware)
+    # outermost: oversized bodies are refused before anything parses them (M10)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        default_max=settings.max_body_bytes,
+        by_prefix={"/api/v1/notes": settings.max_upload_bytes},
+    )
     app.include_router(health.router)
     app.include_router(health.metrics_router)
     app.include_router(auth_router.router)
