@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:${FA_DB_PORT:-5432}:5432"  # local only: never expose the superuser to the LAN
     volumes:
       - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped  # come back after a host reboot like api and worker
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 2s
@@ -20,19 +21,33 @@ services:
     image: filing-analyst-backend:local
     command: ["alembic", "upgrade", "head"]
     env_file: .env
+    environment:
+      FA_DATA_DIR: /data
+    volumes:
+      - notes-data:/data/notes  # the seed writes demo note uploads here
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
 
   api:
+    networks: [default, sandbox]
     image: filing-analyst-backend:local
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
     env_file: .env
     environment:
       # The API runs only as the RLS-bound fa_app role; blank out owner/superuser credentials.
       FA_DB_OWNER_URL: ""
       FA_APP_DB_PASSWORD: ""
+      FA_WORKER_DB_PASSWORD: ""
+      FA_DB_WORKER_URL: ""
       POSTGRES_PASSWORD: ""
+      FA_DATA_DIR: /data
+      FA_OTEL_EXPORTER_OTLP_ENDPOINT: ${FA_OTEL_EXPORTER_OTLP_ENDPOINT:-}  # set by `make up-observability`
+    volumes:
+      - notes-data:/data/notes  # note uploads only; the SEC cache/models are worker-private
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -45,12 +60,91 @@ services:
       retries: 20
     stop_grace_period: 30s
 
+  web:  # Next.js frontend; proxies /api to the api service
+    build:
+      context: ./frontend
+      args:
+        API_URL: http://api:8000
+    image: filing-analyst-web:local
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  calc:  # calculator sandbox (spec 11.3): no egress, read-only, non-root, capped resources
+    build:
+      context: ./backend
+      dockerfile: calc/Dockerfile
+    image: filing-analyst-calc:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    networks: [sandbox]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    networks: [default, sandbox]
+    image: filing-analyst-backend:local
+    command: ["python", "-m", "filing_analyst.jobs.worker"]
+    cap_drop: [ALL]  # hardening review (docs/hardening.md): no Linux capabilities needed
+    security_opt: ["no-new-privileges:true"]
+    env_file: .env
+    environment:
+      # Runs as the least-privilege fa_worker role only; no owner/API credentials.
+      FA_DB_OWNER_URL: ""
+      FA_DB_APP_URL: ""
+      FA_APP_DB_PASSWORD: ""
+      FA_WORKER_DB_PASSWORD: ""
+      POSTGRES_PASSWORD: ""
+      FA_DATA_DIR: /data
+      FA_OTEL_EXPORTER_OTLP_ENDPOINT: ${FA_OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      FA_OTEL_SERVICE_NAME: filing-analyst-worker
+    volumes:
+      - worker-data:/data  # SEC cache + embedding model: only the worker can write them
+      - notes-data:/data/notes
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 45s
+    healthcheck:  # liveness: the worker process (PID 1) is running
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  phoenix:  # optional trace UI (spec 14, ADR-0012): `make up-observability`, then :6006
+    image: arizephoenix/phoenix:version-20.25.0-nonroot
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:6006:6006"  # UI + OTLP/HTTP (/v1/traces)
+    restart: unless-stopped
+
   ollama:
     image: ollama/ollama:0.12.6
     profiles: ["ollama"]
     volumes:
       - ollama:/root/.ollama
 
+networks:
+  sandbox:
+    internal: true  # no route to the internet
+
 volumes:
+  worker-data:
+  notes-data:
   pgdata:
   ollama:

@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"claims\": [\n    {\n      \"text\": \"A reconciliation of the Company’s segment operating income to the Consolidated Statements of Operations for 2024, 2023 and 2022 is as follows (in millions):\",\n      \"kind\": \"numeric\",\n      \"citations\": [1]\n    }\n  ],\n  \"final_claim\": null,\n  \"leader\": null,\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided context does not contain the specific operating income figure for fiscal 2024.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3084,
+  "output_tokens": 124
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 7610,
+ "cached": false
+}

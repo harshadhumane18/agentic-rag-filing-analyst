@@ -1,0 +1,42 @@
+[
+ {
+  "file": "aapl_10k_2024-09-28.html.gz",
+  "ticker": "AAPL",
+  "cik": "0000320193",
+  "form": "10-K",
+  "accession": "0000320193-24-000123",
+  "report_date": "2024-09-28",
+  "filing_date": "2024-11-01",
+  "primary_document": "aapl-20240928.htm"
+ },
+ {
+  "file": "aapl_10q_2024-12-28.html.gz",
+  "ticker": "AAPL",
+  "cik": "0000320193",
+  "form": "10-Q",
+  "accession": "0000320193-25-000008",
+  "report_date": "2024-12-28",
+  "filing_date": "2025-01-31",
+  "primary_document": "aapl-20241228.htm"
+ },
+ {
+  "file": "wmt_10k_2024-01-31.html.gz",
+  "ticker": "WMT",
+  "cik": "0000104169",
+  "form": "10-K",
+  "accession": "0000104169-24-000056",
+  "report_date": "2024-01-31",
+  "filing_date": "2024-03-15",
+  "primary_document": "wmt-20240131.htm"
+ },
+ {
+  "file": "jpm_10q_2024-09-30.html.gz",
+  "ticker": "JPM",
+  "cik": "0000019617",
+  "form": "10-Q",
+  "accession": "0000019617-24-000611",
+  "report_date": "2024-09-30",
+  "filing_date": "2024-10-30",
+  "primary_document": "jpm-20240930.htm"
+ }
+]

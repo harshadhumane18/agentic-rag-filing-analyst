@@ -1,0 +1,36 @@
+# Opt-in GPU embeddings for the ingestion worker (needs the NVIDIA Container Toolkit):
+#   make up-gpu
+services:
+  worker:
+    image: filing-analyst-backend:gpu
+    build:
+      context: ./backend
+      args:
+        EMBED_DEVICE: cuda
+    environment:
+      FA_EMBEDDING_DEVICE: cuda
+      # embedding is ~40x faster on the GPU, so HTML parsing (CPU, one core per job) is the
+      # bottleneck: run more jobs at once. 4 leaves most cores free for the desktop.
+      FA_WORKER_CONCURRENCY: "4"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Local LLM on the GPU (free, no quota; also the private-data fallback): `make ollama-gpu`
+  ollama:
+    restart: unless-stopped
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"   # default is smaller: eval prompts (~3K tokens) would be cut
+    ports:
+      - "127.0.0.1:11434:11434"       # local only, for evals run from the host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

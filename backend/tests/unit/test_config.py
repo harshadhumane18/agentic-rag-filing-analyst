@@ -38,3 +38,14 @@ def test_api_settings_do_not_require_owner_credentials(
     monkeypatch.setenv("FA_DB_APP_URL", REQUIRED["FA_DB_APP_URL"])
     s = Settings(_env_file=None)  # type: ignore[call-arg]
     assert s.db_owner_url is None and s.app_db_password is None
+
+
+def test_nli_threshold_is_the_calibrated_value_and_bounded() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from tests.helpers import test_settings
+
+    assert test_settings().nli_threshold == 0.6  # ADR-0010 calibration
+    with pytest.raises(ValidationError):
+        test_settings(nli_threshold=1.0)

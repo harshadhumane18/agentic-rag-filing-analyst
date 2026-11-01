@@ -7,13 +7,23 @@ dependencies = [
     "alembic>=1.20.1",
     "argon2-cffi>=25.1.0",
     "fastapi>=0.162.0",
+    "fastembed>=0.9.1",
     "httpx>=0.28.1",
+    "langgraph>=1.2.18",
+    "langgraph-checkpoint-postgres>=3.2.0",
+    "lxml>=6.1.3",
+    "mcp>=2.3.0",
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-instrumentation-fastapi>=0.66b1",
     "opentelemetry-sdk>=1.45.1",
+    "pgvector>=0.5.1",
+    "prometheus-client>=0.26.0",
+    "psycopg-pool>=3.3.3",
     "psycopg[binary]>=3.2",
     "pydantic>=2",
     "pydantic-settings>=2.16.1",
+    "pypdf>=6.21.2",
+    "python-multipart>=0.0.32",
     "pyyaml>=6.0.3",
     "sqlalchemy[asyncio]>=2",
     "uvicorn[standard]>=0.54.0",
@@ -31,8 +41,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["live: hits real LLM providers"]
-addopts = "-m 'not live'"
+markers = ["live: hits real LLM providers", "perf: latency budgets, run on an idle machine", "model: loads the real local embedding model (downloads once)"]
+addopts = "-m 'not live and not perf'"
 
 [tool.ruff]
 line-length = 100
@@ -42,10 +52,14 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "filing_analyst.auth.principal.require_role"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "filing_analyst.auth.principal.require_role"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "S107", "S608", "E501"]
+# one-shot CLI tools: blocking file IO inside asyncio.run is fine (no event loop to starve)
+"src/filing_analyst/scripts/**" = ["ASYNC240"]
+"tests/**" = ["S101", "S105", "S106", "S107", "S608", "E501", "ASYNC240", "F811", "S311"]
+# retrieval SQL is assembled from fixed fragments (filter_clause); every value is a bound parameter
+"src/filing_analyst/retrieval/**" = ["S608"]
 
 [tool.mypy]
 strict = true
@@ -55,11 +69,13 @@ plugins = ["pydantic.mypy"]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.11",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.1",
     "respx>=0.23.1",
     "ruff>=0.17.2",
     "testcontainers[postgres]>=4.15.0",
+    "types-lxml>=2026.2.16",
     "types-pyyaml>=6.0.12.20260906",
 ]

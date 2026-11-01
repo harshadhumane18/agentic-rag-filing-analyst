@@ -1,11 +1,18 @@
 """Typed application settings, loaded from FA_* environment variables and .env."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ChunkStrategy = Literal["fixed", "section", "section_tables"]
+
+
+def _all_strategies() -> list[ChunkStrategy]:
+    return ["fixed", "section", "section_tables"]
 
 
 class Settings(BaseSettings):
@@ -27,9 +34,53 @@ class Settings(BaseSettings):
     llm_cache_enabled: bool = True
     llm_max_retry_wait_s: float = 5.0
 
+    # SEC EDGAR fair access: a contact "Name email" is required on every request (no default).
+    sec_user_agent: str | None = Field(default=None, validation_alias="SEC_USER_AGENT")
+    sec_rate_limit_per_s: float = Field(default=5.0, gt=0, le=10)
+    data_dir: Path = Path("data")
+
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+    # ONNX threads per embedding model (None = all cores). With 2 concurrent jobs on a 16-core
+    # machine, 8 each avoids the jobs fighting over cores.
+    embedding_threads: int | None = None
+    # cuda needs the GPU image (docker-compose.gpu.yml: onnxruntime-gpu + an NVIDIA device)
+    embedding_device: Literal["cpu", "cuda"] = "cpu"
+    # Which chunking strategies to embed for new filings (M3 compares them; see M1 report).
+    chunk_strategies: list[ChunkStrategy] = Field(default_factory=_all_strategies, min_length=1)
+
+    # Ingestion worker: its own least-privilege role (fa_worker), never the owner.
+    db_worker_url: SecretStr | None = None
+    worker_concurrency: int = Field(default=2, ge=1, le=8)
+    job_lease_s: int = 600
+
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str = "filing-analyst-api"
     log_level: str = "INFO"
+
+    # Agent (M4): per-run budgets (spec 8.1), the calculator sandbox and verification model.
+    agent_max_steps: int = Field(default=8, ge=1, le=30)
+    agent_max_tokens: int = Field(default=10_000, ge=1_000)
+    agent_max_seconds: float = Field(default=90.0, gt=0)
+    context_budget_tokens: int = Field(default=1_500, ge=200)
+    calc_url: str = "http://calc:8080"
+    nli_repo: str = "Xenova/nli-deberta-v3-xsmall"
+    # textual-claim entailment cut-off, calibrated by `make eval-nli` (ADR-0010): 0.627 on the
+    # dev split; every value from 0.50 to 0.627 classifies the set identically, 0.6 sits inside
+    nli_threshold: float = Field(default=0.6, gt=0, lt=1)
+    retrieval_config_path: Path = Path("config/retrieval.yaml")
+    # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
+    rate_ask_per_user_per_min: int = Field(default=10, ge=1)
+    rate_ask_per_team_per_min: int = Field(default=40, ge=1)
+
+    @field_validator("sec_user_agent")
+    @classmethod
+    def _contact_email(cls, v: str | None) -> str | None:
+        if v is not None and not re.search(r"\S+@\S+\.\S+", v):
+            raise ValueError(
+                "SEC_USER_AGENT must contain a contact email, e.g. 'Jane Doe jane@x.com'"
+            )
+        return v
 
 
 @lru_cache

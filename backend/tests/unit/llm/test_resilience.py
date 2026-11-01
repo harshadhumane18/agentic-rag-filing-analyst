@@ -50,3 +50,16 @@ def test_success_resets_consecutive_count() -> None:
     b.record_success()
     b.record_failure()
     assert b.state == "closed"
+
+
+def test_throttled_releases_half_open_trial_without_counting() -> None:
+    from filing_analyst.llm.resilience import CircuitBreaker
+
+    now = [0.0]
+    b = CircuitBreaker(failure_threshold=2, cooldown_s=10, clock=lambda: now[0])
+    b.record_failure()
+    b.record_failure()
+    now[0] = 11
+    assert b.allow() and not b.allow()  # one half-open trial at a time
+    b.record_throttled()
+    assert b.state == "half_open" and b.allow()  # trial released, breaker not re-opened

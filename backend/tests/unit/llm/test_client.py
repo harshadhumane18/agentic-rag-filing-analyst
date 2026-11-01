@@ -338,3 +338,49 @@ async def test_unsupported_falls_back(make_client: Any, status: int) -> None:  #
     respx.post(GEMINI).mock(return_value=ok())
     assert (await chat(client)).provider == "gemini"
     assert groq.call_count == 1
+
+
+@respx.mock
+async def test_pinned_route_never_falls_back(make_client: Any) -> None:
+    from filing_analyst.llm.config import RouteConfig
+    from filing_analyst.llm.errors import PinnedRouteUnavailableError
+
+    client, *_ = make_client()
+    respx.post(GROQ).mock(return_value=httpx.Response(503))
+    gem = respx.post(GEMINI).mock(return_value=ok())
+    with pytest.raises(PinnedRouteUnavailableError):
+        await client.chat(
+            REQ,
+            role="reasoning",
+            data_class=DataClass.PUBLIC,
+            pin=RouteConfig(provider="groq", model="big"),
+        )
+    assert gem.call_count == 0
+
+
+@respx.mock
+async def test_pinned_route_must_allow_private(make_client: Any) -> None:
+    from filing_analyst.llm.config import RouteConfig
+
+    client, *_ = make_client()
+    with pytest.raises(NoAllowedProviderError):
+        await client.chat(
+            REQ,
+            role="reasoning",
+            data_class=DataClass.PRIVATE,
+            pin=RouteConfig(provider="gemini", model="flash"),
+        )
+
+
+@respx.mock
+async def test_rate_limits_do_not_open_the_breaker(make_client: Any) -> None:
+    # A 429 means "slow down", not "broken": a burst of them on a tight free-tier budget must
+    # not make the client treat the provider as down (that paused pinned eval runs).
+    client, *_ = make_client()
+    throttled = httpx.Response(429, headers={"Retry-After": "1"})
+    groq = respx.post(GROQ).mock(side_effect=[throttled] * 6 + [ok()])
+    respx.post(GEMINI).mock(return_value=ok())
+    for _ in range(3):  # 2 attempts each: 6 consecutive 429s (breaker threshold is 5)
+        assert (await chat(client)).provider == "gemini"
+    assert (await chat(client)).provider == "groq"  # still tried: the breaker stayed closed
+    assert groq.call_count == 7

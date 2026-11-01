@@ -18,11 +18,19 @@ from filing_analyst.config import Settings
 from filing_analyst.llm.accounting import CallRecord, CallRecorder, cost_usd
 from filing_analyst.llm.cache import LlmCache, cache_key
 from filing_analyst.llm.config import LlmConfig, RouteConfig, available_providers, load_llm_config
-from filing_analyst.llm.errors import RETRYABLE, AllProvidersFailedError, ErrorKind, ProviderError
+from filing_analyst.llm.errors import (
+    RETRYABLE,
+    AllProvidersFailedError,
+    ErrorKind,
+    NoAllowedProviderError,
+    PinnedRouteUnavailableError,
+    ProviderError,
+)
 from filing_analyst.llm.provider import OpenAICompatProvider
 from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay
 from filing_analyst.llm.routing import resolve_routes
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass
+from filing_analyst.metrics import LLM_FALLBACKS, observe_llm
 from filing_analyst.telemetry import get_tracer
 
 log = logging.getLogger(__name__)
@@ -68,8 +76,18 @@ class LlmClient:
         data_class: DataClass,
         tenant_id: UUID | None = None,
         request_id: str | None = None,
+        pin: RouteConfig | None = None,
     ) -> ChatResponse:
-        routes = resolve_routes(self._cfg, role, data_class, set(self._providers))
+        if pin is not None:
+            allowed = resolve_routes(self._cfg, role, data_class, set(self._providers))
+            if (
+                pin.provider not in {r.provider for r in allowed}
+                or pin.provider not in self._providers
+            ):
+                raise NoAllowedProviderError(role, data_class)
+            routes = [pin]
+        else:
+            routes = resolve_routes(self._cfg, role, data_class, set(self._providers))
         use_cache = (
             data_class is DataClass.PUBLIC and self._cache_enabled and self._cache is not None
         )
@@ -149,11 +167,16 @@ class LlmClient:
                     breaker.record_success()
                     cost = cost_usd(self._cfg.prices, route.provider, route.model, resp.usage)
                     await self._record(rec(route, "ok", attempt, resp=resp, cost=cost))
+                    if route is not routes[0]:
+                        LLM_FALLBACKS.labels(role).inc()
                     if key is not None:
                         await self._cache_put(key, resp)
                     return resp
 
-                breaker.record_failure()
+                if error.kind is ErrorKind.RATE_LIMITED:
+                    breaker.record_throttled()  # backoff handles 429s; they aren't outages
+                else:
+                    breaker.record_failure()
                 attempts.append((route.provider, route.model, error.kind))
                 await self._record(
                     rec(
@@ -177,6 +200,8 @@ class LlmClient:
                     break
                 await self._sleep(wait)
 
+        if pin is not None:
+            raise PinnedRouteUnavailableError(attempts)
         raise AllProvidersFailedError(attempts)
 
     def _span(self, route: RouteConfig, role: str, data_class: DataClass) -> "_SpanCtx":
@@ -197,6 +222,7 @@ class LlmClient:
             log.warning("LLM cache write failed; returning the response anyway", exc_info=True)
 
     async def _record(self, record: CallRecord) -> None:
+        observe_llm(record)
         if self._recorder is None:
             return
         try:

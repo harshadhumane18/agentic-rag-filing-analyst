@@ -1,0 +1,42 @@
+{
+  "id": "chatcmpl-4d14332e-9a97-4aa5-82e7-7a46e851849b",
+  "object": "chat.completion",
+  "created": 1793176060,
+  "model": "openai/gpt-oss-20b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"abstain\":false,\"abstain_reason\":null,\"claims\":[{\"text\":\"Apple's revenue in fiscal 2024 was 391,035,000,000 USD.\",\"kind\":\"numeric\",\"citations\":[\"E1\"]}],\"final_claim\":0,\"leader\":null}",
+        "reasoning": "We need claim: Apple's revenue FY2024: 391035000000 USD. Provide citation E1."
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "queue_time": 0.340967101,
+    "prompt_tokens": 429,
+    "prompt_time": 0.021167317,
+    "completion_tokens": 94,
+    "completion_time": 0.117713096,
+    "total_tokens": 523,
+    "total_time": 0.138880413,
+    "completion_tokens_details": {
+      "reasoning_tokens": 23
+    }
+  },
+  "usage_breakdown": null,
+  "system_fingerprint": "fp_34cb00738d",
+  "x_groq": {
+    "id": "req_01m60sygfheasraz3r8sypre3c",
+    "seed": 1430454083
+  },
+  "service_tier": "on_demand",
+  "_recorded": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "date": "2026-10-28"
+  }
+}

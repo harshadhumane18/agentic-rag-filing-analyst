@@ -7,14 +7,20 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
+# GPU worker image (docker-compose.gpu.yml): swap in onnxruntime-gpu with its CUDA/cuDNN wheels.
+ARG EMBED_DEVICE=cpu
+RUN if [ "$EMBED_DEVICE" = "cuda" ]; then \
+      uv pip uninstall onnxruntime && uv pip install "onnxruntime-gpu[cuda,cudnn]==1.31.0"; \
+    fi
 
 FROM python:3.12.15-slim-bookworm
-RUN useradd --create-home --uid 10001 app
+RUN useradd --create-home --uid 10001 app && mkdir -p /data/notes && chown -R app:app /data
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY config ./config
+COPY evals ./evals
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 USER app
 EXPOSE 8000

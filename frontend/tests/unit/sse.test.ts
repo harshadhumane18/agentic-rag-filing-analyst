@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { citationRefs } from "@/lib/citations";
+import { parseSSE, streamRun } from "@/lib/sse";
+import type { AgentEvent, Answer } from "@/lib/types";
+
+const ev = (seq: number, type: string, extra: object = {}) => ({ run_id: "r1", seq, ts: "t", type, ...extra });
+const frame = (e: object) => `event: ${(e as { type: string }).type}\nid: ${(e as { seq: number }).seq}\ndata: ${JSON.stringify(e)}\n\n`;
+
+function streamOf(chunks: string[]): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const ch of chunks) c.enqueue(new TextEncoder().encode(ch));
+      c.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { "x-conversation-id": "c1" } });
+}
+
+describe("parseSSE", () => {
+  it("parses frames split across network chunks", () => {
+    const text = frame(ev(1, "run_started", { question: "q" })) + frame(ev(2, "plan", { steps: ["a"] }));
+    const cut = 37;
+    const first = parseSSE(text.slice(0, cut), "");
+    const second = parseSSE(text.slice(cut), first.carry);
+    expect([...first.events, ...second.events].map((e) => e.seq)).toEqual([1, 2]);
+    expect(second.carry).toBe("");
+  });
+});
+
+describe("streamRun", () => {
+  it("parser resumes from last seq after a dropped stream", async () => {
+    const dropped = streamOf([frame(ev(1, "run_started", { question: "q" })), frame(ev(2, "plan", { steps: [] }))]);
+    const backfill = [[ev(3, "tool_call", { name: "x", args: {} })], [ev(4, "run_finished", { status: "done", steps: 1, tokens: 5 })]];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(dropped)
+      .mockResolvedValueOnce(new Response(JSON.stringify(backfill[0]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(backfill[1]), { status: 200 }));
+    const seen: AgentEvent[] = [];
+    const result = await streamRun("/api/v1/ask", { question: "q" }, (e) => seen.push(e), { sleep: async () => {} });
+    expect(seen.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/runs/r1/events?after=2");
+    expect(String(fetchSpy.mock.calls[2][0])).toBe("/api/v1/runs/r1/events?after=3");
+    expect(result).toEqual({ runId: "r1", conversationId: "c1", finished: true });
+  });
+
+  it("ignores duplicate events delivered by both the stream and the backfill", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(streamOf([frame(ev(1, "run_started", { question: "q" }))]))
+      .mockResolvedValueOnce(new Response(JSON.stringify([ev(1, "run_started", { question: "q" }), ev(2, "run_finished", { status: "done", steps: 0, tokens: 0 })])));
+    const seen: AgentEvent[] = [];
+    await streamRun("/api/v1/ask", {}, (e) => seen.push(e), { sleep: async () => {} });
+    expect(seen.map((e) => e.seq)).toEqual([1, 2]);
+  });
+});
+
+describe("citationRefs", () => {
+  it("numbers sources in order of first citation, like the backend renderer", () => {
+    const fact = { kind: "fact", fact_id: "f1", concept: "Revenues", company_cik: "1", period_end: "2024-09-28", value: "1", unit: "USD", filing_accession: "a" } as const;
+    const note = { kind: "chunk", chunk_id: "n1", document_id: "d", char_start: 0, char_end: 5, source_kind: "team_note" } as const;
+    const answer = {
+      answer_markdown: "", confidence: 1, abstained: false, abstain_reason: null, as_of: null,
+      claims: [
+        { text: "a", kind: "numeric", citations: [fact], verified: true, unverified_note: null },
+        { text: "b", kind: "textual", citations: [note, fact], verified: true, unverified_note: null },
+      ],
+    } satisfies Answer;
+    expect(citationRefs(answer)).toEqual([fact, note]);
+  });
+});

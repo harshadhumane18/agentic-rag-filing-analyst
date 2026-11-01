@@ -15,9 +15,13 @@ async def test_request_creates_server_span() -> None:
     exp = InMemorySpanExporter()
     app = create_app(test_settings(), span_exporter=exp)
     async with client_for(app) as c:
-        await c.get("/health/live")
+        await c.get("/health/live")  # probes are excluded: they'd drown the traces
+        assert exp.get_finished_spans() == ()
+        await c.get("/api/v1/auth/me")
     spans = exp.get_finished_spans()
-    assert any(s.kind == SpanKind.SERVER for s in spans)
+    assert any(
+        s.kind == SpanKind.SERVER and s.name.startswith("GET /api/v1/auth/me") for s in spans
+    )
     assert all(s.resource.attributes["service.name"] == "filing-analyst-api" for s in spans)
 
 

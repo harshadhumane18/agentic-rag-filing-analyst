@@ -1,0 +1,89 @@
+"""The M4 agent as an eval pipeline: same golden set, judges and pins as naive and hybrid.
+
+Each question runs the agent graph with an in-memory checkpointer in eval mode (approvals
+auto-rejected). Durability has its own tests; the eval measures answers.
+"""
+
+import time
+from dataclasses import asdict, replace
+from typing import Any
+from uuid import uuid4
+
+from langgraph.checkpoint.memory import InMemorySaver
+
+from filing_analyst.agent.deps import AgentDeps
+from filing_analyst.agent.graph import build_graph, run_config
+from filing_analyst.agent.replay import RecordingChatClient
+from filing_analyst.agent.state import evidence_from_dict
+from filing_analyst.answers.schema import Answer, ChunkRef
+from filing_analyst.auth.principal import Principal
+from filing_analyst.evals.golden import Question
+from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk, run_cost
+from filing_analyst.llm.config import Price
+from filing_analyst.llm.types import ChatResponse
+from filing_analyst.telemetry import get_tracer
+
+
+class AgentPipeline:
+    name = "agent"
+
+    def __init__(self, deps: AgentDeps, prices: dict[str, Price] | None = None) -> None:
+        self.chat_kwargs: dict[str, Any] = {}
+        self._deps, self._prices = deps, prices or {}
+
+    def config(self) -> dict[str, Any]:
+        return {
+            "pipeline": self.name,
+            "budgets": asdict(self._deps.budgets),
+            "retrieval": self._deps.retriever.config.config_dict()
+            if self._deps.retriever
+            else None,
+            "tools": sorted(t.name for t in self._deps.registry.specs()),
+        }
+
+    async def _run(
+        self, q: Question, principal: Principal | None
+    ) -> tuple[dict[str, Any], list[ChatResponse]]:
+        calls: list[ChatResponse] = []
+
+        async def count(_: str, resp: ChatResponse) -> None:
+            calls.append(resp)
+
+        deps = replace(
+            self._deps,
+            llm=RecordingChatClient(self._deps.llm, count),
+            chat_kwargs=self.chat_kwargs,  # the runner pins models here
+        )
+        graph = build_graph(deps, InMemorySaver())
+        # an eval failure is found in the trace UI by its question id
+        with get_tracer("filing_analyst.evals").start_as_current_span(
+            "eval.question", attributes={"fa.question_id": q.id, "fa.question_type": q.type}
+        ):
+            out = await graph.ainvoke(
+                {"question": q.question, "history": [], "eval_mode": True},
+                run_config(str(uuid4()), None, principal, eval_mode=True),
+            )
+        return out, calls
+
+    async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]:
+        out, _ = await self._run(q, principal)
+        return _chunks(out)
+
+    async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput:
+        started = time.perf_counter()
+        out, calls = await self._run(q, principal)
+        usage = out.get("usage") or {}
+        return PipelineOutput(
+            answer=Answer.model_validate(out["answer"]),
+            retrieved=_chunks(out),
+            llm_calls=len(calls),
+            tokens=int(usage.get("tokens", 0)),
+            cost_usd=run_cost(self._prices, calls),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            cache_hits=sum(r.cached for r in calls),
+        )
+
+
+def _chunks(out: dict[str, Any]) -> list[RetrievedChunk]:
+    evidence = [evidence_from_dict(e) for e in out.get("evidence", [])]
+    return [RetrievedChunk(e.ref, e.text, 1.0) for e in evidence if isinstance(e.ref, ChunkRef)]

@@ -1,0 +1,13 @@
+{
+ "content": "{\"correct\": false, \"faithful\": true, \"unsupported_claims\": [], \"rationale\": \"The candidate answer correctly states that there is no available information in the provided context to determine how close Walmart's eCommerce business is to profitability. Since no claims are made, there are no unsupported claims.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 197,
+  "output_tokens": 63
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 2750,
+ "cached": false
+}

@@ -45,6 +45,10 @@ class CircuitBreaker:
     def record_success(self) -> None:
         self._failures, self._opened_at, self._trial_in_flight = 0, None, False
 
+    def record_throttled(self) -> None:
+        """A rate limit proves the provider is up: release a half-open trial, count nothing."""
+        self._trial_in_flight = False
+
     def record_failure(self) -> None:
         self._failures += 1
         if self._trial_in_flight or self._failures >= self._threshold:

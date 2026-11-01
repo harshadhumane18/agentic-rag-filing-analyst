@@ -1,0 +1,9 @@
+# Financial synonym groups for query expansion: the first group whose term appears in the
+# question produces up to two extra query variants (term replaced by a sibling term).
+revenue: [revenue, net sales, total net revenue, sales]
+net_income: [net income, net earnings, profit]
+operating_income: [operating income, operating profit, income from operations]
+capex: [capital expenditures, capex, purchases of property and equipment]
+net_interest_income: [net interest income, nii]
+eps: [earnings per share, eps]
+free_cash_flow: [free cash flow, fcf]

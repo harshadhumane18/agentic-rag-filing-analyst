@@ -25,12 +25,33 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --frozen
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-bge-small-en-v1.5-rerankers-v1
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
       # Postgres runs via testcontainers on the runner's Docker. No API keys: contract tests
       # use committed recordings; live tests are excluded by default (-m 'not live').
       - run: uv run pytest -rs
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
 
   docker:
     runs-on: ubuntu-latest

@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"claims\": [\n    {\n      \"text\": \"The Company’s proportion of net sales by disaggregated revenue source was generally consistent for each reportable segment in Note 13, “Segment Information and Geographic Data” for 2024, 2023 and 2022, except in Greater China, where iPhone revenue represented a moderately higher proportion of net sales.\",\n      \"kind\": \"textual\",\n      \"citations\": [2]\n    },\n    {\n      \"text\": \"The following table shows the computation of basic and diluted earnings per share for 2024, 2023 and 2022 (net income in millions and shares in thousands):\",\n      \"kind\": \"numeric\",\n      \"citations\": [3]\n    },\n    {\n      \"text\": \"The following table shows net sales by reportable segment for 2024, 2023 and 2022 (dollars in millions):\",\n      \"kind\": \"numeric\",\n      \"citations\": [4]\n    },\n    {\n      \"text\": \"Table: Net sales disaggregated by significant products and services for 2024, 2023 and 2022 were as follows (in millions):\\n(scale: millions; USD)\\n|  | 2024 | 2023 | 2022 |\\n| iPhone | $201,183 | $200,583 | $205,489 |\\n| Mac | 29,984 | 29,357 | 40,177 |\\n| iPad | 26,694 | 28,300 | 29,292 |\\n| Wearables, Home and Accessories | 37,005 | 39,845 | 41,241 |\\n| Services (1) | 96,169 | 85,200 | 78,129 |\\n| Total net sales | $391,035 | $383,285 | $394,328 |\",\n      \"kind\": \"numeric\",\n      \"citations\": [6]\n    }\n  ],\n  \"final_claim\": 3,\n  \"leader\": null,\n  \"abstain\": false,\n  \"abstain_reason\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2978,
+  "output_tokens": 534
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 24170,
+ "cached": false
+}

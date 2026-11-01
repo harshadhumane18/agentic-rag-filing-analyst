@@ -26,6 +26,15 @@ RETRYABLE = frozenset(
     }
 )
 FALLBACK_ELIGIBLE = RETRYABLE | {ErrorKind.AUTH, ErrorKind.UNSUPPORTED}
+OUTAGE = frozenset(
+    {
+        ErrorKind.RATE_LIMITED,
+        ErrorKind.SERVER,
+        ErrorKind.TIMEOUT,
+        ErrorKind.CONNECTION,
+        ErrorKind.AUTH,
+    }
+)
 
 
 class ProviderError(Exception):
@@ -57,3 +66,14 @@ class AllProvidersFailedError(Exception):
         summary = ", ".join(f"{p}/{m}:{k}" for p, m, k in attempts)
         super().__init__(f"all providers failed: {summary}")
         self.attempts = attempts
+
+
+class PinnedRouteUnavailableError(AllProvidersFailedError):
+    """The run's pinned (provider, model) could not serve the call. Never falls back, so a run
+    never mixes models; the eval runner stops and resumes later with the same pin."""
+
+    @property
+    def outage(self) -> bool:
+        """An outage (rate limit, server, timeout, connection, auth) is worth waiting out; a model
+        that answered unusably (malformed, bad request, unsupported) will do so again."""
+        return not self.attempts or any(k in OUTAGE for _, _, k in self.attempts)

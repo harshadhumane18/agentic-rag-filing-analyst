@@ -2,7 +2,7 @@
 #
 # Data rule (spec §12, ADR-0003): allows_private=false providers never see user-originated data.
 # Groq + Gemini model ids checked against each provider's live /models list on 2026-10-26, and
-# contract-tested (tool calls, JSON mode) — see tests/fixtures/llm. OpenRouter/Ollama ids are
+# contract-tested (tool calls, JSON mode, JSON Schema) — see tests/fixtures/llm. OpenRouter/Ollama ids are
 # unverified (no key / not running); verify before relying on them.
 
 providers:
@@ -10,10 +10,15 @@ providers:
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     allows_private: true          # terms say API data is not used for training — cite in ADR-0003
+    reasoning_effort: true        # gpt-oss: hidden reasoning counts against max_tokens
+    max_attempts: 3               # free tier: 8K tokens/min, so batch jobs hit short 429s
+    json_schema: true             # response_format json_schema, contract-tested 2026-10-28
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     allows_private: false         # free tier may use prompts to improve products
+    reasoning_effort: true        # OpenAI-compat maps it to the thinking budget
+    json_schema: true             # contract-tested 2026-10-28
   openrouter:
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
@@ -23,23 +28,26 @@ providers:
     api_key_env: null
     allows_private: true          # local
     timeout_s: 120
+    json_schema: true             # constrained decoding; contract-tested 2026-10-28
 
 roles:
   reasoning:                      # planner + answer
     - {provider: groq, model: openai/gpt-oss-120b}
     - {provider: gemini, model: gemini-flash-latest}
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
   fast:                           # rewrite, classify
     - {provider: groq, model: openai/gpt-oss-20b}
     - {provider: gemini, model: gemini-flash-lite-latest}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
   judge:
     - {provider: groq, model: openai/gpt-oss-120b}
+    - {provider: groq, model: openai/gpt-oss-20b}       # separate daily quota
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}  # local, private-safe, no quota
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
   judge_secondary:                # must be a different model family from `judge`
     - {provider: gemini, model: gemini-flash-latest}
-    - {provider: ollama, model: "qwen3:4b"}
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
 
 # USD per 1M tokens, approximate public list prices — used ONLY for as-if-paid cost reporting.
 prices:
@@ -48,4 +56,4 @@ prices:
   gemini/gemini-flash-latest: {input_per_mtok: 0.30, output_per_mtok: 2.50}
   gemini/gemini-flash-lite-latest: {input_per_mtok: 0.10, output_per_mtok: 0.40}
   "openrouter/openai/gpt-oss-120b:free": {input_per_mtok: 0.15, output_per_mtok: 0.75}
-  "ollama/qwen3:4b": {input_per_mtok: 0.0, output_per_mtok: 0.0}
+  "ollama/qwen2.5:7b-instruct": {input_per_mtok: 0.0, output_per_mtok: 0.0}

@@ -2,20 +2,32 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI
+from mcp.server.transport_security import TransportSecuritySettings
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace.export import SpanExporter
 
+from filing_analyst.agent import router as agent_router
 from filing_analyst.api import health
 from filing_analyst.api.errors import install_error_handlers
 from filing_analyst.api.middleware import RequestIdMiddleware
 from filing_analyst.auth import api_keys_router
 from filing_analyst.auth import router as auth_router
 from filing_analyst.config import Settings, get_settings
+from filing_analyst.conversations import router as conversations_router
 from filing_analyst.db.engine import make_engine, make_sessionmaker
+from filing_analyst.evals import review_router
+from filing_analyst.jobs import router as jobs_router
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
+from filing_analyst.mcp_server import ApiKeyAuth, build_mcp
+from filing_analyst.memory import router as memory_router
+from filing_analyst.metrics import MetricsMiddleware
+from filing_analyst.notes import router as notes_router
+from filing_analyst.notifications import router as notifications_router
+from filing_analyst.teams import router as teams_router
 from filing_analyst.telemetry import setup_telemetry
 
 
@@ -30,8 +42,15 @@ def create_app(
     llm = build_llm_client(settings, sessionmaker)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        pool = None
+        if settings.env != "test" and getattr(app.state, "agent_runner", None) is None:
+            pool = await _start_agent(app, settings, sessionmaker, llm)
+        async with app.state.mcp.session_manager.run():
+            yield
+        if pool is not None:
+            await app.state.agent_deps.calc.aclose()
+            await pool.close()
         await llm.aclose()
         await app_engine.dispose()
 
@@ -42,8 +61,63 @@ def create_app(
     app.state.llm = llm  # used from M4 onwards
     install_error_handlers(app)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(MetricsMiddleware)
     app.include_router(health.router)
+    app.include_router(health.metrics_router)
     app.include_router(auth_router.router)
     app.include_router(api_keys_router.router)
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    app.include_router(notes_router.router)
+    app.include_router(jobs_router.router)
+    app.include_router(conversations_router.router)
+    app.include_router(agent_router.router)
+    app.include_router(teams_router.router)
+    app.include_router(notifications_router.router)
+    app.include_router(review_router.router)
+    app.include_router(memory_router.router)
+    mcp = build_mcp(app)
+    app.state.mcp = mcp
+    mcp_http = mcp.streamable_http_app(
+        streamable_http_path="/",
+        stateless_http=True,  # each request carries its own team identity
+        json_response=True,
+        # authenticated by team API key; reached through the API's own host/proxy
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    app.mount("/mcp", ApiKeyAuth(mcp_http, app))
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=provider,
+        excluded_urls="/health/.*,/metrics",  # probes: noise
+    )
     return app
+
+
+async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm: Any) -> Any:
+    """Build the research agent once per process; mark runs orphaned by a crash resumable."""
+    from psycopg.rows import dict_row
+    from psycopg_pool import AsyncConnectionPool
+
+    from filing_analyst.agent.factory import build_agent_deps
+    from filing_analyst.agent.runner import AgentRunner, reset_connection
+    from filing_analyst.sec.client import EdgarClient
+
+    url = settings.db_app_url.get_secret_value().replace("postgresql+psycopg://", "postgresql://")
+    pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
+        url,
+        kwargs={"autocommit": True, "row_factory": dict_row},
+        reset=reset_connection,
+        open=False,
+    )
+    await pool.open()
+    sec = (
+        EdgarClient(
+            settings.sec_user_agent, settings.sec_rate_limit_per_s, settings.data_dir / "sec"
+        )
+        if settings.sec_user_agent
+        else None
+    )
+    deps = build_agent_deps(settings, sessionmaker, llm, sec)
+    app.state.agent_deps = deps
+    app.state.agent_runner = AgentRunner(deps, sessionmaker, pool)
+    await app.state.agent_runner.sweep(settings.agent_max_seconds * 2)
+    return pool

@@ -100,3 +100,41 @@ async def multi(owner_engine: AsyncEngine) -> SeedUser:
 @pytest.fixture
 async def contoso_admin(owner_engine: AsyncEngine) -> SeedUser:
     return await _user(owner_engine, "grace@contoso.test", [("contoso", "admin")])
+
+
+# --- ingestion pipeline deps (shared by pipeline and review-fix tests) ---
+from filing_analyst.corpus.manifest import load_concepts as _load_concepts  # noqa: E402
+from filing_analyst.corpus.manifest import load_corpus as _load_corpus  # noqa: E402
+from filing_analyst.ingest.pipeline import Deps  # noqa: E402
+from filing_analyst.sec.client import EdgarClient  # noqa: E402
+from tests.embedders import HashEmbedder  # noqa: E402
+from tests.unit.sec.test_client import UA, FakeTime  # noqa: E402
+
+_CONFIG = __import__("pathlib").Path(__file__).resolve().parents[2] / "config"
+
+
+@pytest.fixture
+async def deps(worker_sessionmaker, tmp_path):  # type: ignore[no-untyped-def]
+    t = FakeTime()
+    edgar = EdgarClient(UA, 10.0, tmp_path, sleep=t.sleep, clock=t.clock)
+    yield Deps(
+        sm=worker_sessionmaker,
+        edgar=edgar,
+        embedder=HashEmbedder(),
+        corpus=_load_corpus(_CONFIG / "corpus.yaml"),
+        concepts=_load_concepts(_CONFIG / "concepts.yaml"),
+    )
+    await edgar.aclose()
+
+
+@pytest.fixture
+async def mini_corpus(deps):  # type: ignore[no-untyped-def]
+    """Apple FY2024 10-K fixture ingested with all three strategies (HashEmbedder)."""
+    import respx
+
+    from filing_analyst.ingest.pipeline import ingest_filing
+    from tests.integration.test_ingest_pipeline import AAPL_10K, ctx, filing_payload, mock_document
+
+    with respx.mock:
+        mock_document(AAPL_10K)
+        await ingest_filing(deps, ctx("ingest_filing", filing_payload(AAPL_10K)))

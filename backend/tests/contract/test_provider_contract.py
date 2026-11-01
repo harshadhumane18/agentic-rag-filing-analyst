@@ -14,8 +14,10 @@ from typing import Any
 import httpx
 import pytest
 
+from filing_analyst.agent.outputs import DraftOut
 from filing_analyst.llm.config import LlmConfig, available_providers, load_llm_config
 from filing_analyst.llm.provider import OpenAICompatProvider, build_payload
+from filing_analyst.llm.structured import inline_refs, require_all
 from filing_analyst.llm.types import ChatRequest, ChatResponse, Message, ToolSpec
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -50,6 +52,21 @@ SCENARIOS: dict[str, ChatRequest] = {
         response_format="json_object",
         max_tokens=200,
     ),
+    # the agent's answer step: the provider must honour a JSON Schema (response_format json_schema)
+    "json_schema": ChatRequest(
+        messages=[
+            Message(role="system", content="Answer using only the evidence. Reply in JSON."),
+            Message(
+                role="user",
+                content='Evidence:\n<evidence id="E1">AAPL revenue FY2024: 391035000000 USD'
+                "</evidence>\n\nQuestion: What was Apple's revenue in fiscal 2024?",
+            ),
+        ],
+        response_format="json_object",
+        json_schema=require_all(inline_refs(DraftOut.model_json_schema())),
+        max_tokens=400,
+        reasoning_effort="low",
+    ),
 }
 
 
@@ -57,6 +74,9 @@ def assert_contract(scenario: str, r: ChatResponse) -> None:
     if scenario == "tool_call":
         assert len(r.tool_calls) == 1 and r.tool_calls[0].name == "get_weather"
         assert str(r.tool_calls[0].arguments["city"]).lower() == "pune"
+    elif scenario == "json_schema":
+        out = DraftOut.model_validate_json(r.content or "")
+        assert out.claims and "E1" in [str(c) for c in out.claims[0].citations]
     else:
         assert json.loads(r.content or "")["answer"] == 4
     assert r.usage is None or (r.usage.input_tokens > 0 and r.usage.output_tokens > 0)
@@ -95,11 +115,16 @@ def model_for(cfg: LlmConfig, provider: str) -> str:
     raise LookupError(provider)
 
 
+def base_url(provider: str) -> str:
+    """Config URL, or CONTRACT_<PROVIDER>_URL (e.g. Ollama at localhost from outside Compose)."""
+    return os.environ.get(f"CONTRACT_{provider.upper()}_URL", CONFIG.providers[provider].base_url)
+
+
 def live_providers() -> list[str]:
     names = sorted(available_providers(CONFIG, os.environ))
     if "ollama" in names:
         try:
-            httpx.get(CONFIG.providers["ollama"].base_url.rstrip("/") + "/models", timeout=2)
+            httpx.get(base_url("ollama").rstrip("/") + "/models", timeout=2)
         except httpx.HTTPError:
             names.remove("ollama")
     return names
@@ -116,8 +141,13 @@ async def test_live_contract(provider: str, scenario: str, request: pytest.Fixtu
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     async with httpx.AsyncClient(timeout=cfg.timeout_s, headers=headers) as http:
         resp = await http.post(
-            cfg.base_url.rstrip("/") + "/chat/completions",
-            json=build_payload(model, SCENARIOS[scenario]),
+            base_url(provider).rstrip("/") + "/chat/completions",
+            json=build_payload(
+                model,
+                SCENARIOS[scenario],
+                reasoning_effort=cfg.reasoning_effort,
+                json_schema=scenario == "json_schema",
+            ),
         )
     assert resp.status_code == 200, (
         f"{provider}/{model}: HTTP {resp.status_code}: {resp.text[:300]}"

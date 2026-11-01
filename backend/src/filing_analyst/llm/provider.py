@@ -64,7 +64,9 @@ def _message_payload(m: Message) -> dict[str, Any]:
     return out
 
 
-def build_payload(model: str, req: ChatRequest) -> dict[str, Any]:
+def build_payload(
+    model: str, req: ChatRequest, *, reasoning_effort: bool = False, json_schema: bool = False
+) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": model,
         "temperature": req.temperature,
@@ -86,8 +88,15 @@ def build_payload(model: str, req: ChatRequest) -> dict[str, Any]:
         ]
     if req.tool_choice is not None:
         payload["tool_choice"] = req.tool_choice
-    if req.response_format == "json_object":
+    if req.response_format == "json_object" and json_schema and req.json_schema is not None:
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "output", "schema": req.json_schema, "strict": False},
+        }
+    elif req.response_format == "json_object":
         payload["response_format"] = {"type": "json_object"}
+    if reasoning_effort and req.reasoning_effort is not None:
+        payload["reasoning_effort"] = req.reasoning_effort
     return payload
 
 
@@ -118,7 +127,15 @@ class OpenAICompatProvider:
     async def chat(self, model: str, req: ChatRequest) -> ChatResponse:
         started = time.perf_counter()
         try:
-            resp = await self._http.post("chat/completions", json=build_payload(model, req))
+            resp = await self._http.post(
+                "chat/completions",
+                json=build_payload(
+                    model,
+                    req,
+                    reasoning_effort=self.cfg.reasoning_effort,
+                    json_schema=self.cfg.json_schema,
+                ),
+            )
         except httpx.TimeoutException as exc:
             raise ProviderError(self.name, ErrorKind.TIMEOUT, detail=type(exc).__name__) from exc
         except httpx.TransportError as exc:
