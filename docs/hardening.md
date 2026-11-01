@@ -46,6 +46,9 @@ Closed, each with a test:
 - **The CSP allows inline scripts** (Next's bootstrap). A nonce-based CSP is a later step. Nothing renders raw HTML, so this is defence in depth.
 - **Cross-process run exclusivity** is a lock, not a lease. A dead process releases it, but a hung one holds it. The lease is M11.
 - **Trusted proxies** default to the private ranges the compose network uses. A deployment with a different topology must set `FA_TRUSTED_PROXIES`.
+- **Put a reverse proxy in front of the web container in production.** It must append the client address to `X-Forwarded-For` (Caddy and nginx do).
+  - Next passes the header through, and the API takes the right-most untrusted hop.
+  - Without such a proxy (local dev), a client can write that header itself. It can then dodge the per-IP limits, but the per-email ceiling (50 attempts in 15 minutes) still caps guessing, and it can't lock anyone else out. That is checked on the running stack: a forwarded `198.51.100.77` is what the audit log records.
 - **Deferred minors from the M10 review:**
   - an oversized *chunked* body gets 400, not 413 (it is still cut off)
   - the CSRF check reads only the last Cookie header
