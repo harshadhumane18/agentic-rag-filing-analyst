@@ -26,6 +26,10 @@ async def m5(
     ann = await make_user(owner_engine, "ann@northwind.test", hash_password(PW))
     await add_member(owner_engine, ann, northwind, "analyst")
     await make_user(owner_engine, "bob@outside.test", hash_password(PW))  # exists, no team yet
+    async with owner_engine.begin() as c:  # M10: eval review needs the platform-operator flag
+        await c.execute(
+            text("update users set platform_operator = true where email = :e"), {"e": single.email}
+        )
     app = build_app(migrated_db)
     async with client_for(app) as ada, client_for(app) as grace, client_for(app) as ann_c:
         await ada.post(LOGIN, json={"email": single.email, "password": single.password})
@@ -165,3 +169,10 @@ async def test_review_sample_labels_and_agreement(m5: dict[str, Any]) -> None:
         3 + (0 if sample[0]["system_correct"] else 1)
     ) / 4  # sample[0] was relabelled "wrong"
     assert agreement["n"] == 4 and agreement["agreement"] == expected
+
+
+async def test_eval_review_is_for_platform_operators_only(m5: dict[str, Any]) -> None:
+    """Eval runs span every team's questions: a team admin isn't automatically an operator."""
+    grace = m5["grace"]  # an admin of another team, not an operator
+    assert (await grace.get("/api/v1/evals/runs")).status_code == 403
+    assert (await m5["ada"].get("/api/v1/evals/runs")).status_code == 200  # ada is the operator

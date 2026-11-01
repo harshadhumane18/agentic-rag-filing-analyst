@@ -24,6 +24,7 @@ USERS: dict[str, list[tuple[str, str]]] = {
     "linus@contoso.test": [("contoso", "analyst")],
     "mo@multi.test": [("northwind", "analyst"), ("contoso", "analyst")],
 }
+OPERATOR = "ada@northwind.test"  # reviews eval runs (the human spot check), M10
 MIN_PASSWORD_LEN = 8
 CORPUS = Path("config") / "corpus.yaml"  # relative to the backend working directory
 
@@ -101,6 +102,10 @@ async def seed(owner_url: str, demo_password: str, data_dir: Path | None = None)
                             },
                         )
                     ).scalar_one()
+                await c.execute(
+                    text("update users set platform_operator = :o where id = :u"),
+                    {"o": email == OPERATOR, "u": exists},
+                )
                 for slug, role in teams:
                     await c.execute(
                         text(

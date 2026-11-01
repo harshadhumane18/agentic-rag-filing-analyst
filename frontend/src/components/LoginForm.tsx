@@ -5,9 +5,14 @@ import { useState, type FormEvent } from "react";
 import { buttonClass, inputClass, labelClass } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 
-function nextPath(): string {
+/** Where to go after signing in: only a path on this site. Browsers read "/\\host" like
+ *  "//host", so the path is resolved the way the browser would and must stay on our origin. */
+export function nextPath(): string {
   const next = new URLSearchParams(window.location.search).get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/chat"; // no open redirects
+  if (!next || !next.startsWith("/") || /\\|%5c/i.test(next)) return "/chat";
+  const origin = window.location.origin;
+  const url = new URL(next, origin);
+  return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : "/chat";
 }
 
 export function LoginForm() {

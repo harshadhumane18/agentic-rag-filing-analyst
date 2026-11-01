@@ -15,6 +15,8 @@ MAX_BODY = 16_384
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 5  # seconds per socket read: a slow or stalled sender can't hold a thread forever
+
     def _send(self, status: int, body: dict[str, Any]) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -29,7 +31,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path != "/eval":
             return self._send(404, {})
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:  # rfile.read(-1) would read until the client hangs up
+            return self._send(400, {"error": {"code": "bad_request", "message": "bad length"}})
         if length > MAX_BODY:
             return self._send(413, {"error": {"code": "limit", "message": "request too large"}})
         try:
