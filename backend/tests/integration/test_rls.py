@@ -143,6 +143,7 @@ RLS_EXEMPT = {
     "human_labels",
     "checkpoint_migrations",  # LangGraph schema version numbers only
     "rate_limits",  # counters only; no grants, reached through auth.hit_rate_limit
+    "login_failures",  # hashed emails + IPs; no grants, reached through auth.login_wait & co.
 }
 
 

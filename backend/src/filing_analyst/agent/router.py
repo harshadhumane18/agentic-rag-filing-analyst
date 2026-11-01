@@ -12,9 +12,9 @@ from sqlalchemy import text
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner, RunBusy
 from filing_analyst.api.errors import ApiError
-from filing_analyst.api.rate_limit import ask_limit
+from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
 from filing_analyst.auth.principal import (
     Principal,
     Role,
@@ -23,6 +23,7 @@ from filing_analyst.auth.principal import (
     require_role,
     require_scope,
 )
+from filing_analyst.config import Settings
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -158,6 +159,23 @@ async def resume_run(
         raise ApiError(404, "not_found", "run not found")
     if status not in RESUMABLE:
         raise ApiError(409, "not_resumable", f"run is {status}")
+    settings: Settings = request.app.state.settings
+    wait = await check_rate(
+        request.app.state.sessionmaker,
+        principal,
+        "resume",
+        per_user=settings.rate_resume_per_user_per_min,
+        per_team=settings.rate_resume_per_team_per_min,
+    )
+    if wait:
+        raise too_many(wait)
+    try:
+        runner.reserve(run_id)
+    except RunBusy as exc:
+        raise ApiError(409, "run_busy", "This run is already in progress.") from exc
+    if await runner.locked_elsewhere(run_id):
+        runner.release(run_id)
+        raise ApiError(409, "run_busy", "This run is already in progress.")
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
     return _stream(runner.resume(principal, run_id, value))
 
