@@ -24,9 +24,11 @@ def slow_registry(gate: asyncio.Event, calls: dict[str, int]) -> Registry:
     return Registry([Tool("slow_fact", "fact", FACT_TOOL.args_model, False, slow_fact)])
 
 
-async def started_run(runner: AgentRunner, p: Any) -> Any:
+async def started_run(runner: AgentRunner, p: Any, calls: dict[str, int] | None = None) -> Any:
     async for ev in runner.start(p, "What was Apple's revenue in fiscal 2024?"):
         if ev.type == "tool_call":
+            while calls is not None and calls["n"] < 1:  # the tool itself has started
+                await asyncio.sleep(0.01)
             return ev.run_id
     raise AssertionError("no tool call")
 
@@ -43,7 +45,7 @@ async def test_another_runner_finishes_a_run_whose_owner_died(
     a_runner = AgentRunner(deps, app_sessionmaker, pool, owner_id="proc-a", lease_s=1.0)
     b_runner = AgentRunner(deps, app_sessionmaker, pool, owner_id="proc-b", lease_s=1.0)
     a, _ = two_tenants
-    run_id = await started_run(a_runner, who(a))
+    run_id = await started_run(a_runner, who(a), calls)
     a_runner.kill(run_id)  # process A dies: no release, its heartbeat stops with it
     assert not await b_runner.claim_next()  # A's lease is still valid
     await asyncio.sleep(1.3)

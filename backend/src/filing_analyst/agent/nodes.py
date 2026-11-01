@@ -54,8 +54,7 @@ OUTCOME_MESSAGES = {
     "ingestion_started": "Ingestion has started. Ask again once it finishes and I'll answer "
     "from the new filings.",
     "ingestion_not_approved": "Adding that company wasn't approved, so I can't answer about it.",
-    "invalid_output": "The model's answer couldn't be read, even after a retry. Please ask "
-    "again.",
+    "invalid_output": "The model's answer couldn't be read, even after a retry. Please ask again.",
     "truncated_output": "The model's answer was cut off, even after a retry. Please ask a "
     "narrower question.",
     "time_budget_exhausted": "This question took longer than the time limit, so I stopped "
@@ -199,6 +198,14 @@ def _json(content: str | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _memory_block(memories: list[str]) -> str:
+    """Saved preferences for the answer step (escaped, untrusted, like everything else)."""
+    if not memories:
+        return ""
+    saved = "\n".join(f"<memory>{html.escape(m, quote=False)}</memory>" for m in memories)
+    return f"{MEMORY_NOTE}\n{saved}\n\n"
+
+
 def render_turns(turns: list[dict[str, str]]) -> str:
     return "\n".join(
         f'<turn role="{t["role"]}">{html.escape(t["content"][:1500], quote=False)}</turn>'
@@ -235,6 +242,49 @@ def _render_evidence(evidence: list[Evidence]) -> str:
         "</evidence>"
         for e in evidence
     )
+
+
+_EVIDENCE_ID = re.compile(r'<evidence id="(E\d+)"')
+
+
+def _tokens(messages: list[dict[str, Any]]) -> int:
+    return sum(len(m.get("content") or "") for m in messages) // 4 + 1
+
+
+def _stub(m: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    content = m.get("content") or ""
+    ids = _EVIDENCE_ID.findall(content) + re.findall(r"\b(E\d+) \(already gathered\)", content)
+    head = content.split("\n", 1)[0][:120]
+    name = names.get(m.get("tool_call_id") or "", "tool")
+    stub = f"[{name}: {head}; evidence {', '.join(ids) or 'none'} (full text kept as evidence)]"
+    return {**m, "content": stub}
+
+
+def compact_messages(messages: list[dict[str, Any]], max_tokens: int) -> list[dict[str, Any]]:
+    """The act transcript without old tool payloads (M11): results before the latest tool round
+    become one-line stubs naming their evidence ids (the full text stays in the evidence, which
+    the answer step reads). If the prompt is still over max_tokens, the latest round too."""
+    names = {
+        tc["id"]: tc["name"]
+        for m in messages
+        if m.get("role") == "assistant"
+        for tc in (m.get("tool_calls") or [])
+    }
+    last_round = max(
+        (i for i, m in enumerate(messages) if m.get("role") == "assistant" and m.get("tool_calls")),
+        default=len(messages),
+    )
+    out = [
+        _stub(m, names) if m.get("role") == "tool" and i < last_round else m
+        for i, m in enumerate(messages)
+    ]
+    if _tokens(out) > max_tokens:
+        out = [_stub(m, names) if m.get("role") == "tool" else m for m in out]
+    return out
+
+
+def _identity(ref: ChunkRef | FactRefModel | CalcRef) -> str:
+    return _key(ref)
 
 
 def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, Any]]]]:
@@ -292,7 +342,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             Message(role="system", content=ACT_SYSTEM).model_dump(mode="json"),
             Message(role="user", content=user).model_dump(mode="json"),
         ]
-        return {**update, "messages": messages, "standalone": question}
+        return {**update, "messages": messages, "standalone": question, "memories": memories}
 
     async def _rewrite(
         state: AgentState, config: RunnableConfig, history: str
@@ -347,8 +397,9 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
     async def act(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         if exceeded(deps.budgets, usage_of(state), time.time()):
             return {"route": "answer"}
+        transcript = compact_messages(state["messages"], deps.max_prompt_tokens)
         req = ChatRequest(
-            messages=[Message.model_validate(m) for m in state["messages"]],
+            messages=[Message.model_validate(m) for m in transcript],
             tools=deps.registry.specs(),
             tool_choice="auto",
             max_tokens=800,
@@ -371,26 +422,49 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         u = usage_of(state)
         messages = list(state["messages"])
         found = False
+        if any(deps.registry.has(c.name) and deps.registry.get(c.name).side_effect for c in calls):
+            side = next(c for c in calls if deps.registry.get(c.name).side_effect)
+            return {"pending": side.model_dump(mode="json"), "route": "approval"}
+        known = {_identity(e.ref): e.id for e in evidence}
+        allowed = max(0, deps.budgets.max_steps - u.steps)
+        out_of_time = exceeded(deps.budgets, u, time.time()) == "time"
+        run_now = [] if out_of_time else calls[:allowed]
+        for c in run_now:
+            await _emit(config, "tool_call", name=c.name, args=c.arguments)
+        ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
+        deadline = _deadline(state, deps)
+
+        async def one(c: ToolCall) -> ToolResult:
+            try:
+                r: ToolResult = await _within(
+                    deadline, deps.registry.call(c.name, c.arguments, ctx)
+                )
+                return r
+            except TimeBudgetExhausted:
+                return ToolResult(False, "", error="the time budget ran out")
+
+        # read-only tools in one round run concurrently; results are reported in call order
+        results = dict(
+            zip([c.id for c in run_now], await asyncio.gather(*map(one, run_now)), strict=True)
+        )
         for c in calls:
-            if deps.registry.has(c.name) and deps.registry.get(c.name).side_effect:
-                return {"pending": c.model_dump(mode="json"), "route": "approval"}
-            if exceeded(deps.budgets, u, time.time()) in ("steps", "time"):  # tokens: LLM-only
+            if c.id not in results:  # tokens: LLM-only
                 content = "Budget exhausted: no more tool calls. Answer with what you have."
             else:
-                await _emit(config, "tool_call", name=c.name, args=c.arguments)
-                ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
-                try:
-                    result = await _within(
-                        _deadline(state, deps), deps.registry.call(c.name, c.arguments, ctx)
-                    )
-                except TimeBudgetExhausted:
-                    result = ToolResult(False, "", error="the time budget ran out")
-                new = [
-                    Evidence(f"E{len(evidence) + i + 1}", e.ref, e.text, e.source_kind)
-                    for i, e in enumerate(result.evidence)
-                ]
+                result = results[c.id]
+                ids: list[str] = []
+                new: list[Evidence] = []
+                for e in result.evidence:
+                    k = _identity(e.ref)
+                    if k in known:  # the same fact or passage again: reuse its id, don't copy it
+                        ids.append(known[k])
+                        continue
+                    ev = Evidence(f"E{len(evidence) + len(new) + 1}", e.ref, e.text, e.source_kind)
+                    known[k] = ev.id
+                    new.append(ev)
+                    ids.append(ev.id)
                 evidence += new
-                found = found or bool(new)
+                found = found or bool(ids)
                 u = Usage(u.steps + 1, u.tokens, u.started_at)
                 await _emit(
                     config,
@@ -398,10 +472,12 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
                     name=c.name,
                     ok=result.ok,
                     summary=result.summary or (result.error or ""),
-                    evidence_ids=[e.id for e in new],
+                    evidence_ids=ids,
                 )
+                reused = [i for i in ids if i not in {e.id for e in new}]
+                again = "".join(f"\n{i} (already gathered)" for i in reused)
                 content = (
-                    f"{result.summary}\n{_render_evidence(new)}"
+                    f"{result.summary}\n{_render_evidence(new)}{again}"
                     if result.ok
                     else f"Tool error: {result.error}"
                 )
@@ -434,7 +510,8 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
                 Message(role="system", content=ANSWER_SYSTEM),
                 Message(
                     role="user",
-                    content=f"Evidence:\n{_render_evidence(evidence)}\n\n"
+                    content=_memory_block(state.get("memories") or [])
+                    + f"Evidence:\n{_render_evidence(evidence)}\n\n"
                     f"Question: {state.get('standalone') or state['question']}",
                 ),
             ],

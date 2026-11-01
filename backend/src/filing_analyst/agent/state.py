@@ -48,6 +48,7 @@ class AgentState(TypedDict, total=False):
     question: str
     history: list[dict[str, str]]  # [summary turn] + recent turns {role, content}
     standalone: str  # the question rewritten to stand alone (follow-ups), else the question
+    memories: list[str]  # the user's saved memories relevant to this question (escaped later)
     plan: list[str]
     messages: list[dict[str, Any]]  # the act loop's transcript (llm.types.Message dumps)
     evidence: list[dict[str, Any]]  # evidence_to_dict(...)

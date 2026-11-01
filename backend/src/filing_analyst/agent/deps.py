@@ -35,6 +35,7 @@ class AgentDeps:
     companies: list[Company] = field(default_factory=list)  # the corpus, for the scope guard
     memories: "MemoryStore | None" = None  # long-term memory (None: disabled)
     context_budget_tokens: int = 1_500  # conversation turns kept verbatim (spec 10)
+    max_prompt_tokens: int = 6_000  # act prompt size before old tool rounds are stubbed further
     nli_threshold: float = 0.5  # textual-claim entailment cut-off (calibrated, ADR-0010)
     # second-layer injection classifier (ADR-0014); None: patterns only
     injection_classifier: "InjectionClassifier | None" = None
