@@ -28,7 +28,7 @@ async def started_run(runner: AgentRunner, p: Any, calls: dict[str, int] | None 
     async for ev in runner.start(p, "What was Apple's revenue in fiscal 2024?"):
         if ev.type == "tool_call":
             while calls is not None and calls["n"] < 1:  # the tool itself has started
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(0.01)  # noqa: ASYNC110 - polls a counter the tool bumps
             return ev.run_id
     raise AssertionError("no tool call")
 

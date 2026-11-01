@@ -112,7 +112,7 @@ async def test_kill_during_tool_resumes_from_checkpoint(
         if ev.type == "tool_call":
             run_id = ev.run_id
             while calls["n"] < 1:  # the tool has started (tools in a round run concurrently)
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(0.01)  # noqa: ASYNC110 - polls a counter the tool bumps
             runner.kill(run_id)  # simulate the API process dying mid-tool
             break
     assert (await runner.status(who(a), run_id)) == "running"
