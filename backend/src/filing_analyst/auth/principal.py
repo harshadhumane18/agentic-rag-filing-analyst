@@ -96,12 +96,17 @@ async def get_principal(request: Request) -> Principal:
     scheme, _, credential = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer" and credential.startswith("fa_"):
         if (principal := await resolve_api_key(request, credential.strip())) is not None:
-            if not request.url.path.startswith(API_KEY_ROUTES):
+            if not _key_route(request.url.path):
                 raise ApiError(
                     403, "api_key_not_allowed", "API keys can only be used with MCP and /ask."
                 )
             return principal
     raise ApiError(401, "not_authenticated", "Authentication required.")
+
+
+def _key_route(path: str) -> bool:
+    """Whole path segments: '/mcp' and '/mcp/...' but not '/mcpx' or '/api/v1/asking'."""
+    return any(path == r or path.startswith(r + "/") for r in API_KEY_ROUTES)
 
 
 def require_scope(principal: Principal, scope: str) -> None:

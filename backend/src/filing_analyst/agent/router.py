@@ -175,9 +175,12 @@ async def resume_run(
         runner.reserve(run_id)
     except RunBusy as exc:
         raise ApiError(409, "run_busy", "This run is already in progress.") from exc
-    if await runner.locked_elsewhere(run_id):
-        runner.release(run_id)
-        raise ApiError(409, "run_busy", "This run is already in progress.")
+    try:
+        if await runner.locked_elsewhere(run_id):
+            raise ApiError(409, "run_busy", "This run is already in progress.")
+    except BaseException:
+        runner.release(run_id)  # nothing will drive it: never leave the run 'busy'
+        raise
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
     return _stream(runner.resume(principal, run_id, value))
 

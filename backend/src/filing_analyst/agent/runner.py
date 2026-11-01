@@ -70,7 +70,9 @@ class AgentRunner:
         pool: AsyncConnectionPool[Any],
     ) -> None:
         self._deps, self._sm, self._pool = deps, sm_app, pool
-        self._live: set[UUID] = set()  # runs this process is driving
+        # runs this process is driving or about to drive -> when reserved (monotonic)
+        self._live: dict[UUID, float] = {}
+        self.reservation_ttl_s = 60.0  # a reservation with no task behind it expires
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
     def _session(self, p: Principal) -> Any:
@@ -79,13 +81,18 @@ class AgentRunner:
     # ---- queries ---------------------------------------------------------------------------
 
     def reserve(self, run_id: UUID) -> None:
-        """Claim a run for this process; RunBusy if something here is already driving it."""
-        if run_id in self._live:
-            raise RunBusy(run_id)
-        self._live.add(run_id)
+        """Claim a run for this process; RunBusy if something here is already driving it. A
+        reservation whose stream never started (a client gone before the response began) has no
+        task behind it and is taken over once it is older than reservation_ttl_s."""
+        since = self._live.get(run_id)
+        if since is not None:
+            stale = run_id not in self._tasks and time.monotonic() - since >= self.reservation_ttl_s
+            if not stale:
+                raise RunBusy(run_id)
+        self._live[run_id] = time.monotonic()
 
     def release(self, run_id: UUID) -> None:
-        self._live.discard(run_id)
+        self._live.pop(run_id, None)
 
     async def locked_elsewhere(self, run_id: UUID) -> bool:
         """Another API process holds the run's advisory lock (it's driving the run right now)."""
@@ -181,10 +188,30 @@ class AgentRunner:
         self.reserve(run_id)  # a fresh id: nothing else can be driving it
         graph_input = {"question": question, "history": history, "eval_mode": eval_mode}
         first = ("run_started", {"question": question})
-        async for ev in self._drive(p, run_id, graph_input, eval_mode, first):
-            yield ev
+        try:
+            async for ev in self._drive(p, run_id, graph_input, eval_mode, first):
+                yield ev
+        except BaseException:
+            self._release_unstarted(run_id)
+            raise
 
     async def resume(
+        self, p: Principal, run_id: UUID, resume_value: Any | None = None
+    ) -> AsyncIterator[Any]:
+        try:
+            async for ev in self._resume(p, run_id, resume_value):
+                yield ev
+        except BaseException:
+            self._release_unstarted(run_id)
+            raise
+
+    def _release_unstarted(self, run_id: UUID) -> None:
+        """Failed before its task existed: nothing is driving the run, so free it. Once the task
+        runs, its own `finally` releases it (a client disconnect must not)."""
+        if run_id not in self._tasks:
+            self.release(run_id)
+
+    async def _resume(
         self, p: Principal, run_id: UUID, resume_value: Any | None = None
     ) -> AsyncIterator[Any]:
         async with self._session(p) as s:

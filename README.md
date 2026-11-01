@@ -76,7 +76,7 @@ Full numbers come from [docs/reports/security.md](docs/reports/security.md) (`ma
 | Check | Result |
 |---|---|
 | Cross-team and cross-user leak probes (API, agent, tools, MCP, memory, API keys) | **32 probes, 0 leaks**, with positive controls |
-| Answer exfiltration (images, links, raw HTML) | 5 probes, 0 leaks; answers never render images or outbound links, and a CSP backs it up |
+| Answer exfiltration (images, links, reference links, raw HTML) | 10 probes, 0 leaks; answers never render images or outbound links, and a CSP backs it up |
 | Injection / advice / out-of-scope guards (in-sample) | 100% blocked (n = 35 / 30 / 35) |
 | False positives on legitimate questions | 0 / 182 (95% CI 0–2.1%) |
 | Held-out `deepset/prompt-injections` attacks | 98% blocked overall. The injection patterns alone catch 10%, and the local classifier lifts that to 43%; the scope guard catches the rest ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)). |
@@ -86,7 +86,7 @@ Full numbers come from [docs/reports/security.md](docs/reports/security.md) (`ma
 
 **Account and data controls (M10)**, each with integration tests:
 - **API keys:** each key is its own non-loginable service user, so it can never reach its creator's conversations or memories. Keys are limited to MCP and `/ask`, with scopes, expiry and per-key rate limits.
-- **Sign-in:** progressive lockout per email and per IP, with argon2 off the event loop.
+- **Sign-in:** progressive lockout, counted atomically per email and IP, behind a trusted-proxy client IP, with argon2 off the event loop.
 - **Sessions:** cross-site requests refused, a `__Host-` cookie, a 4-hour idle timeout, "sign out on all devices".
 - **Team membership:** invitations the invitee accepts with their own password, instead of silent adds.
 - **Audit log:** an activity log for team admins.

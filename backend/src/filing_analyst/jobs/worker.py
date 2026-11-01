@@ -56,6 +56,7 @@ class Worker:
         retry_base_s: int = 30,
         retry_cap_s: int = 600,
         error_backoff_s: float = 5.0,
+        session_idle_s: int = 4 * 3600,
     ) -> None:
         self._q = JobQueue(sm)
         self._handlers = handlers
@@ -64,6 +65,7 @@ class Worker:
         self._retry_base, self._retry_cap = retry_base_s, retry_cap_s
         self._inflight: dict[UUID, asyncio.Task[None]] = {}
         self._error_backoff = error_backoff_s
+        self._session_idle_s = session_idle_s
 
     async def run(self, stop: asyncio.Event) -> None:
         slots = [asyncio.create_task(self._slot(stop, i)) for i in range(self._n)]
@@ -81,7 +83,7 @@ class Worker:
                 if n := await self._q.reap():
                     log.warning("re-queued %d jobs with expired leases", n)
             with contextlib.suppress(Exception):
-                await self._q.purge_sessions()
+                await self._q.purge_sessions(self._session_idle_s)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), self._reap_every)
 
@@ -188,6 +190,7 @@ def main() -> None:  # pragma: no cover - process entry point
             concurrency=settings.worker_concurrency,
             lease_s=settings.job_lease_s,
             grace_s=float(os.environ.get("FA_WORKER_GRACE_S", "30")),
+            session_idle_s=settings.session_idle_s,
         )
         log.info("worker started: kinds=%s", sorted(handlers))
         await worker.run(stop)

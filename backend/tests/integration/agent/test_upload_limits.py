@@ -100,3 +100,21 @@ async def test_a_real_pdf_still_extracts(clients: dict[str, Any]) -> None:  # no
     assert "Zephyr margin view" in extract_pdf(text_pdf("Zephyr margin view"), 200, 20.0, 512)
     r = await upload(clients["ada"], "view.pdf", text_pdf("Zephyr margin view"), "application/pdf")
     assert r.status_code == 202, r.text
+
+
+async def test_pdf_text_is_capped_like_text_notes(clients: dict[str, Any]) -> None:  # noqa: F811
+    """Review M10 #4: a 19 KB PDF extracted to 5.3 MB of text; extracted text is capped too."""
+    app = clients["ada"]._transport.app
+    app.state.settings = app.state.settings.model_copy(update={"max_note_chars": 10})
+    r = await upload(
+        clients["ada"], "dense.pdf", text_pdf("far more than ten characters"), "application/pdf"
+    )
+    assert r.status_code == 413 and r.json()["error"]["code"] == "note_too_large"
+
+
+async def test_uploads_are_rate_limited(clients: dict[str, Any]) -> None:  # noqa: F811
+    app = clients["ada"]._transport.app
+    app.state.settings = app.state.settings.model_copy(update={"rate_upload_per_user_per_min": 1})
+    first = await upload(clients["ada"], "a.md", b"# a\nAAPL view", "text/markdown")
+    second = await upload(clients["ada"], "b.md", b"# b\nAAPL view", "text/markdown")
+    assert (first.status_code, second.status_code) == (202, 429)

@@ -47,5 +47,24 @@ def test_financial_figures_and_accessions_are_not_phone_numbers() -> None:
     for text in keep:
         out, n = PiiRedactor().redact(text)
         assert (out, n) == (text, 0), text
-    for phone in ("Call 415-555-0134.", "Call (415) 555-0134.", "Call +44 20 7946 0958.", "Call 415.555.0134"):
+    for phone in (
+        "Call 415-555-0134.",
+        "Call (415) 555-0134.",
+        "Call +44 20 7946 0958.",
+        "Call 415.555.0134",
+    ):
         assert "[REDACTED:PHONE]" in PiiRedactor().redact(phone)[0], phone
+
+
+def test_international_and_toll_free_phones_are_redacted() -> None:
+    """Review M10: the stricter pattern must still catch the formats CRM exports use."""
+    for phone in (
+        "+14155550134",
+        "1-800-555-0134",
+        "+44 (0)20 7946 0958",
+        "+91 98765 43210",
+        "+49 30 12345678",
+        "+33 1 23 45 67 89",
+    ):
+        out, n = PiiRedactor().redact(f"Call {phone} today.")
+        assert n == 1 and out == "Call [REDACTED:PHONE] today.", (phone, out)

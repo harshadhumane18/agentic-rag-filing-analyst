@@ -71,3 +71,58 @@ async def test_login_hash_runs_off_the_event_loop(
     await api.post(LOGIN, json={"email": single.email, "password": single.password})
     t.cancel()
     assert ticks > 3
+
+
+async def test_a_parallel_burst_cannot_outrun_the_lockout(
+    api: httpx.AsyncClient, single: SeedUser
+) -> None:
+    """Review M10 #1: the check and the record used to be separate, so 25 guesses sent at once
+    all got through. Each attempt is now counted atomically before the password is checked."""
+    codes = await asyncio.gather(*[wrong(api, single.email) for _ in range(25)])
+    assert sum(c.status_code == 401 for c in codes) <= 5
+    assert sum(c.status_code == 429 for c in codes) >= 20
+
+
+async def test_the_client_ip_comes_from_a_trusted_proxy(
+    migrated_db: DbUrls, single: SeedUser
+) -> None:
+    """Review M10 #2: behind the Next proxy every user arrived from the web container's IP, so one
+    stranger's failures locked out everyone. The forwarded client IP is used when the peer is a
+    trusted proxy."""
+    app = build_app(migrated_db)
+    app.state.settings = app.state.settings.model_copy(
+        update={"login_ip_max_failures": 3, "trusted_proxies": ["127.0.0.1/32"]}
+    )
+    async with client_for(app) as c:
+        attacker = {"X-Forwarded-For": "203.0.113.9"}
+        for i in range(3):
+            await c.post(LOGIN, json={"email": f"x{i}@e.test", "password": "no"}, headers=attacker)
+        assert (
+            await c.post(LOGIN, json={"email": "y@e.test", "password": "no"}, headers=attacker)
+        ).status_code == 429
+        # someone else behind the same proxy is unaffected
+        ok = await c.post(
+            LOGIN,
+            json={"email": single.email, "password": single.password},
+            headers={"X-Forwarded-For": "198.51.100.7"},
+        )
+        assert ok.status_code == 200
+
+
+async def test_an_attacker_cannot_lock_a_known_account_from_elsewhere(
+    migrated_db: DbUrls, single: SeedUser
+) -> None:
+    """Review M10 #2: the per-email lock is per (email, IP), so failures from one place don't lock
+    the real user out from theirs (a much higher ceiling still caps a distributed attack)."""
+    app = build_app(migrated_db)
+    app.state.settings = app.state.settings.model_copy(update={"trusted_proxies": ["127.0.0.1/32"]})
+    async with client_for(app) as c:
+        evil = {"X-Forwarded-For": "203.0.113.9"}
+        for _ in range(6):
+            await c.post(LOGIN, json={"email": single.email, "password": "no"}, headers=evil)
+        ok = await c.post(
+            LOGIN,
+            json={"email": single.email, "password": single.password},
+            headers={"X-Forwarded-For": "198.51.100.7"},
+        )
+        assert ok.status_code == 200

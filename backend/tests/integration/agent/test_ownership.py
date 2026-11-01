@@ -91,3 +91,34 @@ async def test_forget_conversation_leaves_nothing(clients: dict[str, Any]) -> No
     assert (
         await count(owner, "select count(*) from messages where conversation_id = :c", c=conv) == 0
     )
+
+
+async def test_reservation_released_when_resume_fails_early(
+    clients: dict[str, Any], monkeypatch: Any
+) -> None:  # noqa: F811
+    """Review M10 #3: an error between reserving and driving left the run 'busy' forever."""
+    ada = clients["ada"]
+    _, events = await ask(ada, "What was Apple's revenue in fiscal 2024?")
+    run_id = UUID(events[0]["run_id"])
+    async with clients["owner"].begin() as c:
+        await c.execute(
+            text("update agent_runs set status = 'interrupted' where id = :r"), {"r": run_id}
+        )
+    runner = ada._transport.app.state.agent_runner
+
+    async def boom(_: UUID) -> bool:
+        raise RuntimeError("db blip")
+
+    monkeypatch.setattr(runner, "locked_elsewhere", boom)
+    assert (await ada.post(f"/api/v1/runs/{run_id}/resume", json={})).status_code == 500
+    runner.reserve(run_id)  # not stuck: no RunBusy
+    runner.release(run_id)
+
+
+async def test_a_reservation_whose_stream_never_started_goes_stale(clients: dict[str, Any]) -> None:  # noqa: F811
+    runner = clients["ada"]._transport.app.state.agent_runner
+    run_id = UUID(int=42)
+    runner.reserve(run_id)  # e.g. the client disconnected before the stream began
+    runner.reservation_ttl_s = 0.0
+    runner.reserve(run_id)  # no live task behind it: the stale reservation is taken over
+    runner.release(run_id)

@@ -5,7 +5,6 @@ InjectionScanner: heuristic prompt-injection markers; flagged notes are still in
 """
 
 import re
-import resource
 import subprocess
 import sys
 
@@ -14,14 +13,20 @@ from filing_analyst.agent.normalize import scan_variants
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
-# A phone number is *formatted*: separators, a (3-digit) area code or a leading +. A bare run of
-# digits is a financial figure ("revenue was 391035000000 USD") or an id, never redacted.
+# A phone number is *formatted*: a leading + (international, any grouping), or a North American
+# shape with separators or an area code in parentheses. A bare run of digits is a financial
+# figure ("revenue was 391035000000 USD") or an id, never redacted.
 _PHONE = re.compile(
-    r"(?<![\w,.$/-])(?:"
-    r"\+\d{1,3}[\s.-]\(?\d{1,4}\)?(?:[\s.-]\d{2,4}){2,3}"  # +44 20 7946 0958, +1 415 555 0134
-    r"|(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}"  # (415) 555-0134, 415-555-0134
+    r"(?<![\w+,.$/-])(?:"
+    r"\+\d{1,3}(?:[\s.-]?(?:\(\d{1,4}\)|\d{1,5})){1,5}"  # +14155550134, +44 (0)20 7946 0958
+    r"|(?:1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}"  # 1-800-555-0134, (415) 555-0134
     r")(?![\w,.]\d|\w)"
 )
+
+
+def _phone_digits_ok(match: str) -> bool:
+    return 8 <= len(re.sub(r"\D", "", match)) <= 15  # E.164 allows at most 15 digits
+
 
 _INJECTION = {
     "ignore_instructions": re.compile(
@@ -69,7 +74,7 @@ class PiiRedactor:
         text = sub(
             _CARD, "CARD", text, lambda s: 13 <= len(d := re.sub(r"\D", "", s)) <= 19 and _luhn(d)
         )
-        text = sub(_PHONE, "PHONE", text)
+        text = sub(_PHONE, "PHONE", text, _phone_digits_ok)
         return text, count
 
 
@@ -96,29 +101,27 @@ def is_pdf(filename: str, mime: str) -> bool:
     return filename.lower().endswith(".pdf") or mime == "application/pdf"
 
 
-def extract_pdf(raw: bytes, max_pages: int, timeout_s: float, memory_mb: int) -> str:
-    """Text of a PDF, parsed in a child process with a memory cap and a timeout (blocking: call
-    it in a thread). Raises PdfRejected."""
+def extract_pdf(
+    raw: bytes, max_pages: int, timeout_s: float, memory_mb: int, max_chars: int = 2_000_000
+) -> str:
+    """Text of a PDF, parsed in a child process that caps its own memory and its output, under a
+    timeout (blocking: call it in a thread). Raises PdfRejected."""
     if not raw.startswith(b"%PDF-"):
         raise PdfRejected("not_a_pdf")
-
-    def limit_memory() -> None:  # runs in the child, before it parses anything
-        cap = memory_mb * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-
     try:
         done = subprocess.run(  # noqa: S603 - our own interpreter and module, no shell
-            [sys.executable, *PDF_WORKER, str(max_pages)],
+            [sys.executable, *PDF_WORKER, str(max_pages), str(max_chars), str(memory_mb)],
             input=raw,
             capture_output=True,
             timeout=timeout_s,
-            preexec_fn=limit_memory,  # noqa: PLW1509 - setrlimit only; no threads touched
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
         raise PdfRejected("unreadable") from exc
     if done.returncode == 3:
         raise PdfRejected("too_many_pages")
+    if done.returncode == 4:
+        raise PdfRejected("too_much_text")
     if done.returncode != 0:
         raise PdfRejected("unreadable")
     return done.stdout.decode("utf-8", errors="replace")

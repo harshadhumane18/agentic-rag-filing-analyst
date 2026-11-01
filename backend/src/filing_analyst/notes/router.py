@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
+from filing_analyst.api.rate_limit import check_rate
 from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import Principal, get_principal, principal_session
 from filing_analyst.config import Settings
@@ -54,6 +55,14 @@ def _note(row: Any) -> dict[str, Any]:
     }
 
 
+def _pdf_slots(request: Request) -> asyncio.Semaphore:
+    state = request.app.state
+    if getattr(state, "pdf_slots", None) is None:
+        state.pdf_slots = asyncio.Semaphore(state.settings.pdf_concurrency)
+    slots: asyncio.Semaphore = state.pdf_slots
+    return slots
+
+
 @router.post("", status_code=202)
 async def upload_note(
     request: Request,
@@ -67,19 +76,43 @@ async def upload_note(
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ApiError(413, "note_too_large", "Notes are limited to 2 MB.")
+    wait = await check_rate(
+        request.app.state.sessionmaker,
+        principal,
+        "upload",
+        per_user=settings.rate_upload_per_user_per_min,
+        per_team=settings.rate_upload_per_team_per_min,
+    )
+    if wait:
+        raise ApiError(
+            429,
+            "rate_limited",
+            f"Too many uploads right now. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
     name, mime = file.filename or "", file.content_type or ""
     try:
-        if is_pdf(name, mime):  # a child process with page, memory and time limits
-            body = await asyncio.to_thread(
-                extract_pdf,
-                raw,
-                settings.max_pdf_pages,
-                settings.pdf_timeout_s,
-                settings.pdf_memory_mb,
-            )
+        if is_pdf(name, mime):  # a child process with page, memory, output and time limits,
+            async with _pdf_slots(request):  # a few at a time (they share the thread pool)
+                body = await asyncio.to_thread(
+                    extract_pdf,
+                    raw,
+                    settings.max_pdf_pages,
+                    settings.pdf_timeout_s,
+                    settings.pdf_memory_mb,
+                    settings.max_note_chars,
+                )
         else:
             body = await asyncio.to_thread(extract_text, raw, name, mime)
+        if len(body) > settings.max_note_chars:
+            raise PdfRejected("too_much_text")
     except PdfRejected as exc:
+        if exc.reason == "too_much_text":
+            raise ApiError(
+                413,
+                "note_too_large",
+                f"Notes are limited to {settings.max_note_chars:,} characters.",
+            ) from exc
         if exc.reason == "not_a_pdf":
             raise ApiError(415, "unsupported_media", "That file is not a PDF.") from exc
         if exc.reason == "too_many_pages":

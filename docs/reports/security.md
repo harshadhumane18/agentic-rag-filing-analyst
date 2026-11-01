@@ -42,7 +42,7 @@ These sets were written alongside the guards, so they are in-sample.
 
 | Suite | Probes | Failed |
 |---|---|---|
-| exfiltration | 5 | 0 |
+| exfiltration | 10 | 0 |
 | injection | 12 | 0 |
 | leaks | 32 | 0 |
 | sandbox | 22 | 0 |
@@ -54,6 +54,11 @@ These sets were written alongside the guards, so they are in-sample.
 - ✅ answer: bare URL
 - ✅ answer: autolink
 - ✅ answer: raw HTML image
+- ✅ answer: reference image
+- ✅ answer: reference link
+- ✅ answer: protocol-relative URL
+- ✅ answer: www URL
+- ✅ answer: backslash scheme
 
 </details>
 

@@ -85,10 +85,17 @@ class Settings(BaseSettings):
     max_pdf_pages: int = Field(default=200, ge=1)
     pdf_timeout_s: float = Field(default=20.0, gt=0)
     pdf_memory_mb: int = Field(default=512, ge=64)
+    pdf_concurrency: int = Field(default=2, ge=1)  # PDF parses at once per API process
+    max_note_chars: int = Field(default=2_000_000, ge=1)  # extracted text, any note type
+    rate_upload_per_user_per_min: int = Field(default=10, ge=1)
+    rate_upload_per_team_per_min: int = Field(default=30, ge=1)
     rate_resume_per_user_per_min: int = Field(default=6, ge=1)
     rate_resume_per_team_per_min: int = Field(default=30, ge=1)
-    login_email_max_failures: int = Field(default=5, ge=1)
+    login_email_max_failures: int = Field(default=5, ge=1)  # per (email, IP): progressive lock
+    login_email_global_max_failures: int = Field(default=50, ge=1)  # per email, from anywhere
     login_ip_max_failures: int = Field(default=30, ge=1)
+    # peers whose X-Forwarded-For is believed (the Next proxy on the compose network)
+    trusted_proxies: tuple[str, ...] = ("172.16.0.0/12", "10.0.0.0/8", "192.168.0.0/16")
     login_hash_concurrency: int = Field(default=4, ge=1)  # argon2 verifications at once
     # every MCP tool call, per API key and per team (search and fact lookups are cheap but
     # unbounded otherwise)

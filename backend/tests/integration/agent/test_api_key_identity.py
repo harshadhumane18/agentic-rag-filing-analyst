@@ -127,3 +127,12 @@ async def test_service_users_are_hidden_and_cannot_log_in(clients: dict[str, Any
         ).scalar_one()
     r = await ada.post("/api/v1/auth/login", json={"email": email, "password": "!"})
     assert r.status_code == 401
+
+
+def test_route_limit_matches_whole_path_segments() -> None:
+    """Prefix matching would let a future '/mcpx' or '/api/v1/asking' route accept keys."""
+    from filing_analyst.auth.principal import _key_route
+
+    assert _key_route("/mcp") and _key_route("/mcp/") and _key_route("/api/v1/ask")
+    for path in ("/api/v1/asking", "/mcpx", "/api/v1/auth/meta", "/api/v1/ask-admin"):
+        assert not _key_route(path), path

@@ -77,3 +77,17 @@ async def test_secure_cookies_use_the_host_prefix(migrated_db: DbUrls, single: S
     cookie = r.headers["set-cookie"]
     assert cookie.startswith("__Host-fa_session=") and "Secure" in cookie and "Path=/" in cookie
     assert "Domain" not in cookie
+
+
+async def test_purge_uses_the_configured_idle_window(
+    api: httpx.AsyncClient, single: SeedUser, owner_engine, worker_sessionmaker
+) -> None:  # type: ignore[no-untyped-def]
+    """Review M10: the worker purged with the default 4 h, signing people out early when the
+    idle window was configured longer."""
+    from filing_analyst.jobs.queue import JobQueue
+
+    await login(api, single)
+    async with owner_engine.begin() as c:
+        await c.execute(text("update sessions set last_seen_at = now() - interval '5 hours'"))
+    assert await JobQueue(worker_sessionmaker).purge_sessions(idle_s=8 * 3600) == 0
+    assert await JobQueue(worker_sessionmaker).purge_sessions(idle_s=4 * 3600) == 1

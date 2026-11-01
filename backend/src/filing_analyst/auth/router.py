@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
@@ -59,12 +60,14 @@ async def _verified_user(request: Request, email: str, password: str) -> UUID:
     ip = client_ip(request)
     eh = email_hash(email)
     async with tenant_session(sm, tenant_id=None, user_id=None) as s:
+        # atomic per email and IP: decides the wait and, if allowed, counts this attempt now
         wait = await s.scalar(
-            text("select auth.login_wait(:ip, :eh, :em, :im)"),
+            text("select auth.login_attempt(:ip, :eh, :pm, :em, :im)"),
             {
                 "ip": ip,
                 "eh": eh,
-                "em": settings.login_email_max_failures,
+                "pm": settings.login_email_max_failures,
+                "em": settings.login_email_global_max_failures,
                 "im": settings.login_ip_max_failures,
             },
         )
@@ -88,16 +91,15 @@ async def _verified_user(request: Request, email: str, password: str) -> UUID:
     stored = row.password_hash if row else DUMMY_HASH
     ok = await verify_password_async(stored, password, _login_slots(request))
     async with tenant_session(sm, tenant_id=None, user_id=None) as s:
-        if not ok or row is None:
-            await s.execute(
-                text("select auth.record_login_failure(:ip, :eh)"), {"ip": ip, "eh": eh}
-            )
+        if not ok or row is None:  # the attempt is already counted
             await audit.record(
                 s, "login.failure", tenant_id=None, actor=None, ip=ip,
                 detail={"email_hash": eh.hex()[:16]},
             )  # fmt: skip
         else:
-            await s.execute(text("select auth.clear_login_failures(:eh)"), {"eh": eh})
+            await s.execute(
+                text("select auth.clear_login_failures(:eh, :ip)"), {"eh": eh, "ip": ip}
+            )
     if not ok or row is None:
         raise invalid_credentials()
     return UUID(str(row.user_id))
@@ -193,11 +195,21 @@ async def accept_invite(
     (an admin can no longer add someone to a team without their say)."""
     inv = await _invitation(request, body.token)
     user_id = await _verified_user(request, str(inv.email), body.password)
-    async with tenant_session(request.app.state.sessionmaker, tenant_id=None, user_id=None) as s:
-        tenant_id = await s.scalar(
-            text("select auth.accept_invitation(:h, :u)"),
-            {"h": token_hash(body.token), "u": user_id},
-        )
+    try:
+        async with tenant_session(
+            request.app.state.sessionmaker, tenant_id=None, user_id=None
+        ) as s:
+            tenant_id = await s.scalar(
+                text("select auth.accept_invitation(:h, :u)"),
+                {"h": token_hash(body.token), "u": user_id},
+            )
+    except DBAPIError as exc:  # revoked, expired or used between the lookup and now
+        raise ApiError(
+            404, "invitation_not_found", "This invitation is used, revoked or expired."
+        ) from exc
+    async with tenant_session(
+        request.app.state.sessionmaker, tenant_id=UUID(str(tenant_id)), user_id=user_id
+    ) as s:
         await audit.record(
             s, "member.join", tenant_id=tenant_id, actor=user_id, target=str(user_id),
             ip=client_ip(request), detail={"role": inv.role},

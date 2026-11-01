@@ -102,17 +102,21 @@ def check_input(text: str, companies: Iterable[Company], context: str = "") -> G
     return GuardResult(True)
 
 
-_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_REF_DEF = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S.*$", re.M)  # [r]: //host/p.png
+_IMAGE = re.compile(r"!\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])")  # ![a](url) and ![a][ref]
 _HTML = re.compile(r"<\s*/?\s*[a-z][^>]*>", re.I)
-_AUTOLINK = re.compile(r"<https?://[^>\s]+>", re.I)
-_LINK = re.compile(r"\[([^\]]*)\]\((?!#)[^)]*\)")  # [text](url), but not [1](#cite-1)
-_URL = re.compile(r"\bhttps?://\S+", re.I)
+_AUTOLINK = re.compile(r"<(?:https?:|//|www\.)[^>\s]+>", re.I)
+# [text](url) and [text][ref], but not an in-answer citation [1](#cite-1)
+_LINK = re.compile(r"\[([^\]]*)\](?:\((?!#)[^)]*\)|\[[^\]]*\])")
+# any scheme spelling a browser accepts (https:/\host), protocol-relative //host, bare www.
+_URL = re.compile(r"(?:\bhttps?:[/\\]{1,2}|(?<![\w:/])//(?=[\w.-])|\bwww\.)\S+", re.I)
 
 
 def _strip_exfiltration(markdown: str) -> tuple[str, list[str]]:
     """Answers are rendered for a browser: a planted instruction could make the model write an
     image or link whose URL carries conversation data. Keep the words, drop every URL."""
     actions = []
+    markdown, n_ref = _REF_DEF.subn("", markdown)
     markdown, n_img = _IMAGE.subn(lambda m: m.group(1), markdown)
     markdown, n_auto = _AUTOLINK.subn("[link removed]", markdown)
     markdown, n_html = _HTML.subn("", markdown)
@@ -120,8 +124,8 @@ def _strip_exfiltration(markdown: str) -> tuple[str, list[str]]:
     markdown, n_url = _URL.subn("[link removed]", markdown)
     if n_img:
         actions.append(f"images_removed:{n_img}")
-    if n_auto + n_link + n_url:
-        actions.append(f"links_removed:{n_auto + n_link + n_url}")
+    if n_ref + n_auto + n_link + n_url:
+        actions.append(f"links_removed:{n_ref + n_auto + n_link + n_url}")
     if n_html:
         actions.append(f"html_removed:{n_html}")
     return markdown, actions
