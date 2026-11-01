@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     run_lease_s: float = Field(
         default=30.0, gt=1
     )  # a dead process's runs are taken over after this
+    sse_ping_s: float = Field(default=15.0, gt=0)  # keeps proxies from closing a quiet stream
     context_budget_tokens: int = Field(default=1_500, ge=200)
     calc_url: str = "http://calc:8080"
     nli_repo: str = "Xenova/nli-deberta-v3-xsmall"

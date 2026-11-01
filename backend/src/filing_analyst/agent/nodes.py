@@ -571,6 +571,11 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         )
         if result.answer.abstained:
             return {"abstain_reason": result.answer.abstain_reason}
+        for i, c in enumerate(result.answer.claims):
+            if c.verified:  # the same output check as the answer: no PII echoed from a passage
+                await _emit(
+                    config, "claim", index=i, text=check_output(c.text)[0], claim_kind=c.kind
+                )
         return {"draft": result.answer.model_dump(mode="json")}
 
     async def respond(state: AgentState, config: RunnableConfig) -> dict[str, Any]:

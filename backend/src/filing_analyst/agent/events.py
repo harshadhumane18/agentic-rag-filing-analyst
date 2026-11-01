@@ -68,6 +68,15 @@ class VerifyEvent(_Event):
     partial: bool = False  # a computation was asked for but only its inputs were verified
 
 
+class ClaimEvent(_Event):
+    """A claim that passed verification, streamed before the answer is assembled (M11)."""
+
+    type: Literal["claim"] = "claim"
+    index: int
+    text: str
+    claim_kind: Literal["numeric", "textual"]
+
+
 class ApprovalRequiredEvent(_Event):
     type: Literal["approval_required"] = "approval_required"
     approval_id: UUID
@@ -107,6 +116,7 @@ AgentEvent = Annotated[
     | ToolCallEvent
     | ToolResultEvent
     | VerifyEvent
+    | ClaimEvent
     | ApprovalRequiredEvent
     | AnswerEvent
     | AbstainEvent

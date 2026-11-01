@@ -1,5 +1,7 @@
 """Agent API (spec 15): streaming ask, runs, approvals and citation sources."""
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
@@ -26,6 +28,7 @@ from filing_analyst.auth.principal import (
     require_scope,
 )
 from filing_analyst.config import Settings
+from filing_analyst.metrics import STREAM_SECONDS
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -56,10 +59,41 @@ def _deps(request: Request) -> AgentDeps:
     return deps
 
 
-def _stream(events: AsyncIterator[Any], headers: dict[str, str] | None = None) -> StreamingResponse:
+PING = ": ping\n\n"  # an SSE comment: clients ignore it, idle-timeout proxies see traffic
+
+
+def _stream(
+    request: Request,
+    events: AsyncIterator[Any],
+    headers: dict[str, str] | None = None,
+    first: Any | None = None,
+) -> StreamingResponse:
+    ping_s: float = request.app.state.settings.sse_ping_s
+
     async def body() -> AsyncIterator[str]:
-        async for ev in events:
-            yield to_sse(ev)
+        started = time.monotonic()
+        if first is not None:
+            yield to_sse(first)
+        it = aiter(events)
+        nxt: asyncio.Task[Any] | None = None
+        try:
+            while True:
+                if nxt is None:
+                    nxt = asyncio.ensure_future(anext(it))
+                done, _ = await asyncio.wait({nxt}, timeout=ping_s)
+                if not done:
+                    yield PING  # a long tool call or LLM turn: keep the connection open
+                    continue
+                try:
+                    ev = nxt.result()
+                except StopAsyncIteration:
+                    return
+                nxt = None
+                yield to_sse(ev)
+        finally:
+            if nxt is not None:
+                nxt.cancel()
+            STREAM_SECONDS.observe(time.monotonic() - started)
 
     return StreamingResponse(
         body(), media_type="text/event-stream", headers={**SSE_HEADERS, **(headers or {})}
@@ -121,7 +155,9 @@ async def ask(
             text("update conversations set updated_at = now() where id = :i"), {"i": conversation}
         )
     events = runner.start(principal, body.question, UUID(str(conversation)))
-    return _stream(events, {"X-Conversation-Id": str(conversation)})
+    first = await anext(events)  # run_started: the run exists, so its id can go in a header
+    headers = {"X-Conversation-Id": str(conversation), "X-Run-Id": str(first.run_id)}
+    return _stream(request, events, headers, first=first)
 
 
 @router.get("/runs/{run_id}")
@@ -196,7 +232,7 @@ async def resume_run(
         raise too_many(wait)
     # one driver per run (a lease): resuming a run that is already being driven attaches to it
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
-    return _stream(runner.resume(principal, run_id, value))
+    return _stream(request, runner.resume(principal, run_id, value), {"X-Run-Id": str(run_id)})
 
 
 @router.get("/approvals")

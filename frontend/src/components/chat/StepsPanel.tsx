@@ -37,6 +37,8 @@ function icon(e: AgentEvent): { Icon: LucideIcon; tone: string } {
       return e.ok ? { Icon: CircleCheck, tone: "text-tick" } : { Icon: CircleX, tone: "text-strike" };
     case "verify":
       return { Icon: Stamp, tone: "text-tick" };
+    case "claim":
+      return { Icon: CircleCheck, tone: "text-tick" };
     case "approval_required":
       return { Icon: Flag, tone: "text-note" };
     case "answer":
@@ -113,6 +115,8 @@ function Step({ e }: { e: AgentEvent }) {
           ))}
         </div>
       );
+    case "claim":
+      return <span className="text-ink-2">{e.text}</span>;
     case "approval_required":
       return <span className="font-semibold">Approval needed: {e.tool}</span>;
     case "answer":

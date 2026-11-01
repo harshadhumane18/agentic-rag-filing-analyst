@@ -60,12 +60,27 @@ function Pending({ events }: { events: AgentEvent[] }) {
               ? "Weighing the evidence"
               : last.type === "verify"
                 ? "Checking every claim"
-                : "Working";
+                : last.type === "claim"
+                  ? "Writing the answer"
+                  : "Working";
+  const verified = events.filter((e) => e.type === "claim");
   return (
     <div>
       <p aria-live="polite" className="text-sm font-semibold text-ink-2">
         Researching · {doing}…
       </p>
+      {verified.length > 0 && (
+        <ul aria-label="Verified so far" className="mt-3 space-y-1 text-sm text-ink-2">
+          {verified.map((e) => (
+            <li key={e.seq} className="flex gap-2">
+              <span aria-hidden="true" className="text-tick">
+                ✓
+              </span>
+              <span>{e.type === "claim" ? e.text : null}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div aria-hidden="true" className="mt-4 space-y-2.5">
         <div className="skeleton-line h-3.5 w-11/12 rounded" />
         <div className="skeleton-line h-3.5 w-full rounded" />

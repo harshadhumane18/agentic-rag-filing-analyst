@@ -49,6 +49,7 @@ export type AgentEvent =
   | (Base & { type: "tool_call"; name: string; args: Record<string, unknown> })
   | (Base & { type: "tool_result"; name: string; ok: boolean; summary: string; evidence_ids: string[] })
   | (Base & { type: "verify"; verified: number; removed: string[]; unverified_notes: string[] })
+  | (Base & { type: "claim"; index: number; text: string; claim_kind: "numeric" | "textual" })
   | (Base & {
       type: "approval_required";
       approval_id: string;

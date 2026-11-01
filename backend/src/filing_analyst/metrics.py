@@ -52,6 +52,12 @@ AGENT_RUNS = Counter("fa_agent_runs", "Agent runs by final status", ["status"], 
 RUNS_IN_FLIGHT = Gauge(
     "fa_runs_in_flight", "Agent runs this process is driving right now", registry=REGISTRY
 )
+STREAM_SECONDS = Histogram(
+    "fa_stream_seconds",
+    "How long a client stayed on an agent event stream",
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600),
+    registry=REGISTRY,
+)
 AGENT_SECONDS = Histogram(
     "fa_agent_run_seconds",
     "Agent run wall time",
