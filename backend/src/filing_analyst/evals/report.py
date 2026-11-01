@@ -44,7 +44,8 @@ def render_report(
         f"# Eval report: {run['pipeline']} · {run['tier']}",
         "",
         f"- Run `{run['id']}` · started {run['started_at']}",
-        f"- Config hash `{run['config_hash']}` · golden set `{run['golden_version']}`",
+        f"- Config hash `{run['config_hash']}` · prompt `{run.get('prompt') or '—'}` · "
+        f"golden set `{run['golden_version']}`",
         f"- Pinned models: {pins or '—'}",
         "",
         "Values are point estimates with 95% intervals (Wilson for rates, bootstrap for means).",

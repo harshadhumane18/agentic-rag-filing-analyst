@@ -39,6 +39,7 @@ from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import AgentEvent
 from filing_analyst.agent.graph import build_graph, run_config
 from filing_analyst.agent.nodes import TimeBudgetExhausted
+from filing_analyst.agent.prompts import prompt_version
 from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
@@ -117,6 +118,7 @@ class AgentRunner:
         self._live: set[UUID] = set()  # runs this process is driving
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._draining = False
+        self.prompt_version = prompt_version(deps.registry.specs())
 
     def _session(self, p: Principal) -> Any:
         return tenant_session(self._sm, tenant_id=p.tenant_id, user_id=p.user_id)
@@ -261,8 +263,8 @@ class AgentRunner:
                     await s.scalar(
                         text(
                             "insert into agent_runs (tenant_id, user_id, conversation_id, "
-                            "question, status, eval_mode, history) "
-                            "values (:t, :u, :c, :q, 'queued', :e, cast(:h as jsonb)) returning id"
+                            "question, status, eval_mode, history, prompt_version) values "
+                            "(:t, :u, :c, :q, 'queued', :e, cast(:h as jsonb), :pv) returning id"
                         ),
                         {
                             "t": p.tenant_id,
@@ -271,6 +273,7 @@ class AgentRunner:
                             "q": question,
                             "e": eval_mode,
                             "h": json.dumps(history),
+                            "pv": self.prompt_version,
                         },
                     )
                 )

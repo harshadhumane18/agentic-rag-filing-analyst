@@ -117,3 +117,9 @@ def test_report_latency_excludes_cached() -> None:
 def test_report_counts_unscorable_retrieval() -> None:
     md = render_report(RUN, {**SUMMARY, "gold_incomplete": ["comparison-003", "lookup-009"]}, [])
     assert "2 questions unscorable for retrieval" in md and "`comparison-003`" in md
+
+
+def test_the_report_shows_the_prompt_version() -> None:
+    assert "prompt `0123456789ab`" in render_report(
+        {**RUN, "prompt": "0123456789ab"}, SUMMARY, RESULTS
+    )

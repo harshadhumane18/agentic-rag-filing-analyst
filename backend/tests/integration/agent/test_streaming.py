@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from filing_analyst.metrics import STREAM_SECONDS
 from tests.integration.agent.test_api import Scripted, ask, clients, sse  # noqa: F401  # fixture
@@ -47,3 +48,13 @@ async def test_the_run_id_is_a_header_and_claims_come_before_the_answer(
         and claim["claim_kind"] == "numeric"
     )
     assert STREAM_SECONDS._sum.get() > before  # type: ignore[attr-defined]
+
+
+async def test_the_run_row_has_the_prompt_version(clients: dict[str, Any]) -> None:
+    _, events = await ask(clients["ada"], "What was Apple's revenue in fiscal 2024?")
+    runner = _app(clients["ada"]).state.agent_runner
+    async with clients["owner"].connect() as c:
+        stored = await c.scalar(
+            text("select prompt_version from agent_runs where id = :r"), {"r": events[0]["run_id"]}
+        )
+    assert stored == runner.prompt_version and len(stored) == 12

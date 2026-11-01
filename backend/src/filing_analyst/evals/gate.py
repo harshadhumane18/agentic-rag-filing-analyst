@@ -8,6 +8,10 @@ EPS = 1e-9
 def gate_failures(baseline: dict[str, Any], current: dict[str, Any]) -> list[str]:
     """A metric fails if it drops by more than one question's worth (1/n); any leak fails."""
     fails = []
+    was, now_prompt = baseline.get("prompt"), current.get("prompt")
+    if was and now_prompt and was != now_prompt:
+        # the numbers can't be compared: a different prompt is a different system
+        return [f"prompts changed (baseline {was}, now {now_prompt}): re-record the baseline"]
     now = current.get("overall", {})
     for metric, base in baseline.get("overall", {}).items():
         if metric == "leak_rate":

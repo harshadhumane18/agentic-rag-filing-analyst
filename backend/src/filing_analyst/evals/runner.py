@@ -370,6 +370,9 @@ def _retrieval_summary(
 
 async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Question]) -> None:
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
+        prompt = await s.scalar(
+            text("select config->>'prompt' from eval_runs where id = :r"), {"r": run_id}
+        )
         rows = (
             await s.execute(
                 text(
@@ -406,6 +409,8 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
             summary["calibration"] = asdict(calibrate(primary, truth, secondary))
         summary["errors"] = errors
         summary["gold_incomplete"] = sorted(k for k, sc in scores.items() if sc.gold_incomplete)
+    if prompt:
+        summary["prompt"] = prompt  # the gate compares it with the baseline's
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         await s.execute(
             text(

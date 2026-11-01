@@ -23,3 +23,10 @@ def test_any_leak_missing_metric_or_error_fails() -> None:
     cur = {"overall": {"correct": est(0.80), "leak_rate": est(1 / 3, 3)}, "errors": ["q-1"]}
     fails = gate_failures(BASE, cur)
     assert [f.split(":")[0] for f in fails] == ["mrr", "leak_rate", "errors"]
+
+
+def test_a_prompt_change_asks_for_a_re_record() -> None:
+    cur = {"overall": BASE["overall"], "prompt": "bbbbbbbbbbbb"}
+    (msg,) = gate_failures({**BASE, "prompt": "aaaaaaaaaaaa"}, cur)
+    assert msg.startswith("prompts changed") and "re-record" in msg
+    assert gate_failures(BASE, cur) == []  # an older baseline without a version: no check
