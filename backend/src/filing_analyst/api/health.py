@@ -22,7 +22,7 @@ async def live() -> dict[str, str]:
 
 @router.get("/ready")
 async def ready(request: Request) -> dict[str, str]:
-    engine: AsyncEngine = request.app.state.app_engine
+    engine: AsyncEngine = request.app.state.probe_engine
     try:
         async with asyncio.timeout(5):
             async with engine.connect() as conn:

@@ -40,7 +40,11 @@ def create_app(
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     provider = setup_telemetry(settings, exporter=span_exporter)
-    app_engine = make_engine(settings.db_app_url.get_secret_value())
+    app_engine = make_engine(settings.db_app_url.get_secret_value(), application_name="fa-api")
+    # readiness has its own connection: a saturated app pool must not fail the probe (M11)
+    probe_engine = make_engine(
+        settings.db_app_url.get_secret_value(), pool_size=1, application_name="fa-probe"
+    )
     sessionmaker = make_sessionmaker(app_engine)
     llm = build_llm_client(settings, sessionmaker)
 
@@ -57,10 +61,12 @@ def create_app(
             await pool.close()
         await llm.aclose()
         await app_engine.dispose()
+        await probe_engine.dispose()
 
     app = FastAPI(title="Filing Analyst API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.app_engine = app_engine
+    app.state.probe_engine = probe_engine
     app.state.sessionmaker = sessionmaker
     app.state.llm = llm  # used from M4 onwards
     install_error_handlers(app)

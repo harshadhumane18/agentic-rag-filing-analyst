@@ -67,19 +67,17 @@ async def test_summary_is_created_reused_and_extended(
     p, conv = await _setup(clients["owner"], app_sessionmaker, 6)
     llm = CountingLlm()
     ctx = ConversationContext(llm, budget_tokens=250)  # about two 400-char turns
-    async with tenant_session(app_sessionmaker, tenant_id=p.tenant_id, user_id=p.user_id) as s:
-        h = await ctx.history(s, p, conv)
+    h = await ctx.history(app_sessionmaker, p, conv)
     assert h[0] == {"role": "summary", "content": "summary #1"}
     assert [t["content"][:6] for t in h[1:]] == ["turn 4", "turn 5"]
     assert "turn 0" in llm.calls[0] and "turn 3" in llm.calls[0] and "turn 4" not in llm.calls[0]
 
-    async with tenant_session(app_sessionmaker, tenant_id=p.tenant_id, user_id=p.user_id) as s:
-        assert (await ctx.history(s, p, conv))[0]["content"] == "summary #1"
+    assert (await ctx.history(app_sessionmaker, p, conv))[0]["content"] == "summary #1"
     assert len(llm.calls) == 1  # nothing new aged out: the stored summary is reused
 
     async with tenant_session(app_sessionmaker, tenant_id=p.tenant_id, user_id=p.user_id) as s:
         await add_turns(s, p, conv, 6, 2)
-        h = await ctx.history(s, p, conv)
+    h = await ctx.history(app_sessionmaker, p, conv)
     assert len(llm.calls) == 2 and h[0]["content"] == "summary #2"
     extend = llm.calls[1]  # only the newly aged turns, on top of the previous summary
     assert (
@@ -95,8 +93,7 @@ async def test_summaries_are_private_to_the_user(
     clients: dict[str, Any], app_sessionmaker: Any
 ) -> None:
     p, conv = await _setup(clients["owner"], app_sessionmaker, 6)
-    async with tenant_session(app_sessionmaker, tenant_id=p.tenant_id, user_id=p.user_id) as s:
-        await ConversationContext(CountingLlm(), 250).history(s, p, conv)
+    await ConversationContext(CountingLlm(), 250).history(app_sessionmaker, p, conv)
     async with clients["owner"].connect() as c:
         grace_t, grace_u = (
             await c.execute(
@@ -119,6 +116,5 @@ async def test_failed_summary_falls_back_to_recent_turns(
             raise RuntimeError("all providers down")
 
     p, conv = await _setup(clients["owner"], app_sessionmaker, 6)
-    async with tenant_session(app_sessionmaker, tenant_id=p.tenant_id, user_id=p.user_id) as s:
-        h = await ConversationContext(Down(), 250).history(s, p, conv)
+    h = await ConversationContext(Down(), 250).history(app_sessionmaker, p, conv)
     assert [t["content"][:6] for t in h] == ["turn 4", "turn 5"]

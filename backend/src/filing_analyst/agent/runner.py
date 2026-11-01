@@ -219,11 +219,11 @@ class AgentRunner:
         conversation_id: UUID | None = None,
         eval_mode: bool = False,
     ) -> AsyncIterator[Any]:
+        history = []
+        if conversation_id is not None:  # before the transaction: it may call the LLM
+            ctx = ConversationContext(self._deps.llm, self._deps.context_budget_tokens)
+            history = await ctx.history(self._sm, p, conversation_id)
         async with self._session(p) as s:
-            history = []
-            if conversation_id is not None:
-                ctx = ConversationContext(self._deps.llm, self._deps.context_budget_tokens)
-                history = await ctx.history(s, p, conversation_id)
             run_id = UUID(
                 str(
                     await s.scalar(
