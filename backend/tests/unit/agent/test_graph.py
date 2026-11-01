@@ -414,3 +414,15 @@ async def test_partial_answer_is_labelled() -> None:
     answer = final["answer"]
     assert answer["partial"] and answer["answer_markdown"].startswith("**Partial answer:**")
     assert dict(events)["verify"]["partial"] is True
+
+
+async def test_model_abstention_without_reason_is_labelled_as_the_models() -> None:
+    llm = ScriptedLlm(
+        plan("Apple"),
+        reply(calls=[call("get_financial_fact", ticker="AAPL")]),
+        reply("done"),
+        reply(json.dumps({"claims": [], "abstain": True, "abstain_reason": ""})),
+    )
+    final, _ = await run(deps(llm), "What was Apple's revenue in fiscal 2024?")
+    # not "insufficient evidence": that means the tools found nothing
+    assert final["answer"]["abstain_reason"] == "model judged the evidence insufficient"

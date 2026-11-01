@@ -36,3 +36,11 @@ def test_abstain_kept() -> None:
 def test_empty_strings_mean_none() -> None:
     out = DraftOut.model_validate({"abstain": False, "abstain_reason": "", "leader": " "})
     assert out.leader is None and out.abstain_reason is None
+
+
+def test_schema_asks_for_claims_before_the_abstain_decision() -> None:
+    """Constrained decoders write keys in schema order: deciding to abstain before drafting any
+    claim made the 7B model abstain on evidence it had (M9 re-baseline: 14 -> 47 abstentions)."""
+    order = list(DraftOut.model_json_schema()["properties"])
+    assert order.index("claims") < order.index("abstain")
+    assert order.index("final_claim") < order.index("abstain")

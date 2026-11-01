@@ -30,8 +30,8 @@ class DraftClaimOut(_Out):
 
 
 class DraftOut(_Out):
-    abstain: bool = False
-    abstain_reason: str | None = None
+    # Field order is generation order under constrained decoding: draft the claims first, decide
+    # to abstain last (abstain-first made the local model abstain on evidence it had).
     claims: list[DraftClaimOut] = []
     final_claim: int | None = Field(
         default=None,
@@ -42,6 +42,10 @@ class DraftOut(_Out):
         default=None,
         description='For "which is higher/larger" questions: the company that ranks first.',
     )
+    abstain: bool = Field(
+        default=False, description="True only if the evidence doesn't answer the question."
+    )
+    abstain_reason: str | None = None
 
     @field_validator("abstain_reason", "leader")
     @classmethod
