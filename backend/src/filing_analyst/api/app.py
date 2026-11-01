@@ -119,9 +119,14 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     from filing_analyst.sec.client import EdgarClient
 
     url = settings.db_app_url.get_secret_value().replace("postgresql+psycopg://", "postgresql://")
+    # one connection per run being driven (its checkpointer holds it), plus a little slack;
+    # the default (4) silently capped concurrent runs and made the 5th wait 30 s (M11)
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
         url,
-        kwargs={"autocommit": True, "row_factory": dict_row},
+        min_size=2,
+        max_size=settings.max_concurrent_runs + 2,
+        timeout=10,
+        kwargs={"autocommit": True, "row_factory": dict_row, "application_name": "fa-runs"},
         reset=reset_connection,
         open=False,
     )

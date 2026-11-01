@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     agent_max_steps: int = Field(default=8, ge=1, le=30)
     agent_max_tokens: int = Field(default=10_000, ge=1_000)
     agent_max_seconds: float = Field(default=90.0, gt=0)
+    max_concurrent_runs: int = Field(default=8, ge=1)  # driven at once, all API processes
+    max_concurrent_runs_per_team: int = Field(default=4, ge=1)
     run_lease_s: float = Field(
         default=30.0, gt=1
     )  # a dead process's runs are taken over after this

@@ -8,7 +8,7 @@ configured providers/models, guard reasons), never user data.
 
 import time
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from filing_analyst.llm.accounting import CallRecord
@@ -43,6 +43,9 @@ GUARD_BLOCKS = Counter(
     "fa_guard_blocks", "Questions refused by a guard", ["reason"], registry=REGISTRY
 )
 AGENT_RUNS = Counter("fa_agent_runs", "Agent runs by final status", ["status"], registry=REGISTRY)
+RUNS_IN_FLIGHT = Gauge(
+    "fa_runs_in_flight", "Agent runs this process is driving right now", registry=REGISTRY
+)
 AGENT_SECONDS = Histogram(
     "fa_agent_run_seconds",
     "Agent run wall time",

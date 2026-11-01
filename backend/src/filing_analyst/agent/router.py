@@ -66,6 +66,28 @@ def _stream(events: AsyncIterator[Any], headers: dict[str, str] | None = None) -
     )
 
 
+async def _check_capacity(request: Request, principal: Principal) -> None:
+    """Refuse before creating a run when the API is at capacity (M11): a polite 503/429 with
+    Retry-After instead of a 30-second pool timeout for everyone."""
+    settings: Settings = request.app.state.settings
+    async with principal_session(request, principal) as s:
+        row = (await s.execute(text("select total, team from agent.active_runs()"))).one()
+    if row.total >= settings.max_concurrent_runs:
+        raise ApiError(
+            503,
+            "capacity",
+            "The analyst is at capacity right now. Try again in a few seconds.",
+            headers={"Retry-After": "5"},
+        )
+    if row.team >= settings.max_concurrent_runs_per_team:
+        raise ApiError(
+            429,
+            "team_capacity",
+            "Your team has several questions running. Try again in a few seconds.",
+            headers={"Retry-After": "5"},
+        )
+
+
 @router.post("/ask", response_class=StreamingResponse)
 async def ask(
     body: AskBody, request: Request, principal: Principal = Depends(ASK_LIMIT)
@@ -73,6 +95,7 @@ async def ask(
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
     require_scope(principal, "ask")
+    await _check_capacity(request, principal)
     runner = _runner(request)
     async with principal_session(request, principal) as s:
         if body.conversation_id is not None:

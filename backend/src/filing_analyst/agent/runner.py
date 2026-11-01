@@ -43,7 +43,7 @@ from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.llm.types import ChatResponse
 from filing_analyst.memory.context import ConversationContext
-from filing_analyst.metrics import AGENT_RUNS, AGENT_SECONDS
+from filing_analyst.metrics import AGENT_RUNS, AGENT_SECONDS, RUNS_IN_FLIGHT
 from filing_analyst.telemetry import get_tracer
 
 _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
@@ -412,6 +412,7 @@ class AgentRunner:
         deps = replace(self._deps, llm=RecordingChatClient(self._deps.llm, record))
 
         async def execute() -> None:
+            RUNS_IN_FLIGHT.inc()
             me = asyncio.current_task()
             beat = asyncio.create_task(self._heartbeat(run_id, me)) if me else None
             inp = graph_input
@@ -470,6 +471,7 @@ class AgentRunner:
                 await emit("run_finished", status="failed")
                 await self._release_lease(run_id, "keep")
             finally:
+                RUNS_IN_FLIGHT.dec()
                 if beat is not None:
                     beat.cancel()
                 self._tasks.pop(run_id, None)
