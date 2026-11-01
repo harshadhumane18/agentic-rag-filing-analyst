@@ -52,6 +52,7 @@ def create_app(
         async with app.state.mcp.session_manager.run():
             yield
         if pool is not None:
+            await app.state.run_executor.stop()  # hands live runs back for another process
             await app.state.agent_deps.calc.aclose()
             await pool.close()
         await llm.aclose()
@@ -112,6 +113,7 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     from psycopg.rows import dict_row
     from psycopg_pool import AsyncConnectionPool
 
+    from filing_analyst.agent.executor import RunExecutor
     from filing_analyst.agent.factory import build_agent_deps
     from filing_analyst.agent.runner import AgentRunner, reset_connection
     from filing_analyst.sec.client import EdgarClient
@@ -133,6 +135,8 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     )
     deps = build_agent_deps(settings, sessionmaker, llm, sec)
     app.state.agent_deps = deps
-    app.state.agent_runner = AgentRunner(deps, sessionmaker, pool)
-    await app.state.agent_runner.sweep(settings.agent_max_seconds * 2)
+    app.state.agent_runner = AgentRunner(deps, sessionmaker, pool, lease_s=settings.run_lease_s)
+    executor = RunExecutor(app.state.agent_runner)
+    executor.start()  # picks up runs whose process died, and parks old orphans
+    app.state.run_executor = executor
     return pool

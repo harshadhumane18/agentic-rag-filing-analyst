@@ -13,7 +13,7 @@ from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner, RunBusy
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner
 from filing_analyst.api.errors import ApiError
 from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
 from filing_analyst.audit import client_ip
@@ -171,16 +171,7 @@ async def resume_run(
     )
     if wait:
         raise too_many(wait)
-    try:
-        runner.reserve(run_id)
-    except RunBusy as exc:
-        raise ApiError(409, "run_busy", "This run is already in progress.") from exc
-    try:
-        if await runner.locked_elsewhere(run_id):
-            raise ApiError(409, "run_busy", "This run is already in progress.")
-    except BaseException:
-        runner.release(run_id)  # nothing will drive it: never leave the run 'busy'
-        raise
+    # one driver per run (a lease): resuming a run that is already being driven attaches to it
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
     return _stream(runner.resume(principal, run_id, value))
 

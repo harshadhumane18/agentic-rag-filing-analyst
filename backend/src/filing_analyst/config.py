@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     agent_max_steps: int = Field(default=8, ge=1, le=30)
     agent_max_tokens: int = Field(default=10_000, ge=1_000)
     agent_max_seconds: float = Field(default=90.0, gt=0)
+    run_lease_s: float = Field(
+        default=30.0, gt=1
+    )  # a dead process's runs are taken over after this
     context_budget_tokens: int = Field(default=1_500, ge=200)
     calc_url: str = "http://calc:8080"
     nli_repo: str = "Xenova/nli-deberta-v3-xsmall"
