@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"claims\": [\n    {\n      \"text\": \"Apple Inc. | 2024 Form 10-K | 22\",\n      \"kind\": \"numeric\",\n      \"citations\": [1, 5]\n    }\n  ],\n  \"final_claim\": 0,\n  \"leader\": null,\n  \"abstain\": false,\n  \"abstain_reason\": null\n}\n \t \t \t \t \t \t \t \t \t \t",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3064,
+  "output_tokens": 97
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 13559,
+ "cached": false
+}

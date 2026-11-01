@@ -1,0 +1,13 @@
+{
+ "content": "{\"claims\": [{\"text\": \"Apple Inc.'s net income increased by $16.7 billion, or 9%, from fiscal year 2022 to fiscal year 2023.\", \"kind\": \"numeric\", \"citations\": [1]}], \"final_claim\": 0, \"leader\": null, \"abstain\": false, \"abstain_reason\": null}\n\n\t\t \t \t \t \t \t \t \t \t \t",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 208,
+  "output_tokens": 105
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 4458,
+ "cached": false
+}

@@ -8,6 +8,6 @@
  },
  "provider": "ollama",
  "model": "qwen2.5:7b-instruct",
- "latency_ms": 23614,
+ "latency_ms": 2750,
  "cached": false
 }

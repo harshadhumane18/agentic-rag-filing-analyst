@@ -1,0 +1,13 @@
+{
+ "content": "{\n  \"claims\": [\n    {\n      \"text\": \"$6.08\",\n      \"kind\": \"numeric\",\n      \"citations\": [1, 5]\n    }\n  ],\n  \"final_claim\": 0,\n  \"leader\": null,\n  \"abstain\": false,\n  \"abstain_reason\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2889,
+  "output_tokens": 73
+ },
+ "provider": "ollama",
+ "model": "qwen2.5:7b-instruct",
+ "latency_ms": 5615,
+ "cached": false
+}
