@@ -276,7 +276,24 @@ async def run_eval(
                 }
                 scores, latency, tokens = asdict(sc), out.latency_ms, out.tokens
                 judged = {"primary": _verdict_json(primary), "secondary": _verdict_json(secondary)}
-        except (PinnedRouteUnavailableError, NoAllowedProviderError) as exc:
+        except PinnedRouteUnavailableError as exc:
+            if not exc.outage:
+                status, output = "error", {"error": str(exc)}
+                await _save(deps, run_id, q.id, status, output, {}, None, None, None)
+                continue
+            await _save(
+                deps,
+                run_id,
+                q.id,
+                "provider_unavailable",
+                {"error": str(exc)},
+                {},
+                None,
+                None,
+                None,
+            )
+            return run_id  # stop cleanly; resume later with the same run id and pins
+        except NoAllowedProviderError as exc:
             await _save(
                 deps,
                 run_id,

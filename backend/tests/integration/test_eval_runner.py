@@ -12,7 +12,7 @@ from filing_analyst.evals.golden import NumericExpected, Question
 from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk
 from filing_analyst.evals.runner import RunDeps, config_hash, run_eval
 from filing_analyst.llm.config import RouteConfig
-from filing_analyst.llm.errors import PinnedRouteUnavailableError
+from filing_analyst.llm.errors import ErrorKind, PinnedRouteUnavailableError
 
 SM = async_sessionmaker[AsyncSession]
 PINS = {
@@ -39,9 +39,9 @@ def questions(n: int) -> list[Question]:
 class FakePipeline:
     name = "fake"
 
-    def __init__(self, fail_on: str | None = None) -> None:
+    def __init__(self, fail_on: str | None = None, malformed_on: str | None = None) -> None:
         self.asked: list[str] = []
-        self.fail_on = fail_on
+        self.fail_on, self.malformed_on = fail_on, malformed_on
         self.chat_kwargs: dict[str, Any] = {}
 
     def config(self) -> dict[str, Any]:
@@ -54,6 +54,9 @@ class FakePipeline:
         if q.id == self.fail_on:
             self.fail_on = None
             raise PinnedRouteUnavailableError([])
+        if q.id == self.malformed_on:  # the pinned model answers, but unusably, every time
+            attempt = ("ollama", "m", ErrorKind.MALFORMED)
+            raise PinnedRouteUnavailableError([attempt, attempt])
         self.asked.append(q.id)
         value = 100 + int(q.id[-3:])
         answer = Answer(
@@ -158,3 +161,23 @@ def test_config_hash_sensitivity() -> None:
     assert base != config_hash({"prompt": "p1"}, "g2", PINS, "full", "c1")
     assert base != config_hash({"prompt": "p1"}, "g1", PINS, "smoke", "c1")
     assert base != config_hash({"prompt": "p1"}, "g1", PINS, "full", "c2")  # re-ingested
+
+
+async def test_malformed_model_output_is_a_question_error_not_a_pause(
+    worker_sessionmaker: SM, app_sessionmaker: SM
+) -> None:
+    """A model that deterministically returns an unusable reply for one question would otherwise
+    pause the run on that question forever; it is that question's error (counted as wrong)."""
+    pipe = FakePipeline(malformed_on="lookup-002")
+    qs = questions(3)
+    run_id = await run_eval(
+        "smoke", pipe, questions=qs, deps=deps(worker_sessionmaker, app_sessionmaker), judge=False
+    )
+    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+        row = (
+            await s.execute(
+                text("select status, summary from eval_runs where id = :r"), {"r": run_id}
+            )
+        ).one()
+    assert row.status == "done" and row.summary["errors"] == ["lookup-002"]
+    assert row.summary["overall"]["correct"]["n"] == 3
