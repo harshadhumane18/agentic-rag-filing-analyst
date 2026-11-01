@@ -11,10 +11,13 @@ from opentelemetry.sdk.trace.export import SpanExporter
 
 from filing_analyst.agent import router as agent_router
 from filing_analyst.api import health
+from filing_analyst.api.body_limit import BodyLimitMiddleware
+from filing_analyst.api.csrf import OriginCheckMiddleware
 from filing_analyst.api.errors import install_error_handlers
 from filing_analyst.api.middleware import RequestIdMiddleware
 from filing_analyst.auth import api_keys_router
 from filing_analyst.auth import router as auth_router
+from filing_analyst.auth.principal import SESSION_COOKIES
 from filing_analyst.config import Settings, get_settings
 from filing_analyst.conversations import router as conversations_router
 from filing_analyst.db.engine import make_engine, make_sessionmaker
@@ -62,6 +65,17 @@ def create_app(
     install_error_handlers(app)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(MetricsMiddleware)
+    app.add_middleware(
+        OriginCheckMiddleware,
+        allowed_origins=settings.allowed_origins,
+        cookie_names=SESSION_COOKIES,
+    )
+    # outermost: oversized bodies are refused before anything parses them (M10)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        default_max=settings.max_body_bytes,
+        by_prefix={"/api/v1/notes": settings.max_upload_bytes},
+    )
     app.include_router(health.router)
     app.include_router(health.metrics_router)
     app.include_router(auth_router.router)
@@ -71,6 +85,7 @@ def create_app(
     app.include_router(conversations_router.router)
     app.include_router(agent_router.router)
     app.include_router(teams_router.router)
+    app.include_router(teams_router.team_router)
     app.include_router(notifications_router.router)
     app.include_router(review_router.router)
     app.include_router(memory_router.router)

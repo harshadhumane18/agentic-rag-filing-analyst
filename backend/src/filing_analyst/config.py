@@ -28,7 +28,10 @@ class Settings(BaseSettings):
     app_db_password: SecretStr | None = None
 
     session_ttl_hours: int = 12
+    session_idle_s: int = Field(default=4 * 3600, ge=60)  # signed out after this much inactivity
     cookie_secure: bool = True
+    # browser origins allowed to make state-changing requests with the session cookie
+    allowed_origins: list[str] = ["http://localhost:3000"]
 
     llm_config_path: Path = Path("config/llm.yaml")
     llm_cache_enabled: bool = True
@@ -68,9 +71,36 @@ class Settings(BaseSettings):
     # textual-claim entailment cut-off, calibrated by `make eval-nli` (ADR-0010): 0.627 on the
     # dev split; every value from 0.50 to 0.627 classifies the set identically, 0.6 sits inside
     nli_threshold: float = Field(default=0.6, gt=0, lt=1)
+    # second-layer prompt-injection classifier (local ONNX, ~740 MB; ADR-0014)
+    injection_model_enabled: bool = True
+    injection_model_repo: str = "protectai/deberta-v3-base-prompt-injection-v2"
+    injection_threshold: float = Field(default=0.95, gt=0, lt=1)
     retrieval_config_path: Path = Path("config/retrieval.yaml")
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)
+    # failed sign-ins in 15 minutes before a progressive lockout (per email) or a pause (per IP)
+    # request bodies are capped in ASGI, before parsing; notes (multipart) get the larger cap
+    max_body_bytes: int = Field(default=64 * 1024, ge=1024)
+    max_upload_bytes: int = Field(default=2_200_000, ge=1024)
+    max_pdf_pages: int = Field(default=200, ge=1)
+    pdf_timeout_s: float = Field(default=20.0, gt=0)
+    pdf_memory_mb: int = Field(default=512, ge=64)
+    pdf_concurrency: int = Field(default=2, ge=1)  # PDF parses at once per API process
+    max_note_chars: int = Field(default=2_000_000, ge=1)  # extracted text, any note type
+    rate_upload_per_user_per_min: int = Field(default=10, ge=1)
+    rate_upload_per_team_per_min: int = Field(default=30, ge=1)
+    rate_resume_per_user_per_min: int = Field(default=6, ge=1)
+    rate_resume_per_team_per_min: int = Field(default=30, ge=1)
+    login_email_max_failures: int = Field(default=5, ge=1)  # per (email, IP): progressive lock
+    login_email_global_max_failures: int = Field(default=50, ge=1)  # per email, from anywhere
+    login_ip_max_failures: int = Field(default=30, ge=1)
+    # peers whose X-Forwarded-For is believed (the Next proxy on the compose network)
+    trusted_proxies: tuple[str, ...] = ("172.16.0.0/12", "10.0.0.0/8", "192.168.0.0/16")
+    login_hash_concurrency: int = Field(default=4, ge=1)  # argon2 verifications at once
+    # every MCP tool call, per API key and per team (search and fact lookups are cheap but
+    # unbounded otherwise)
+    rate_mcp_per_key_per_min: int = Field(default=30, ge=1)
+    rate_mcp_per_team_per_min: int = Field(default=120, ge=1)
     rate_ask_per_team_per_min: int = Field(default=40, ge=1)
 
     @field_validator("sec_user_agent")

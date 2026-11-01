@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { ApiKeys } from "@/components/team/ApiKeys";
+import { AuditLog } from "@/components/team/AuditLog";
 import { Members } from "@/components/team/Members";
 import { PageHead } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -20,6 +21,7 @@ export default function TeamPage() {
       <div className="space-y-6">
         <Members isAdmin={isAdmin} me={me.data.user_id} />
         {isAdmin && <ApiKeys />}
+        {isAdmin && <AuditLog />}
       </div>
     </div>
   );

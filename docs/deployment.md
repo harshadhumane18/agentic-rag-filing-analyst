@@ -61,3 +61,8 @@ How this would run beyond a laptop. This is documentation only: the repository s
 3. Run the migration job.
 4. Roll out the api, then the worker, then web.
 5. Smoke test: log in, ask a cached question, run `make security-report` against staging.
+
+
+## Client addresses (M10)
+
+Put a reverse proxy (Caddy, nginx, a cloud load balancer) in front of the web container that appends the client address to `X-Forwarded-For`. The API believes that header only from `FA_TRUSTED_PROXIES` (default: private ranges). It uses the address for the sign-in limits and the audit log.

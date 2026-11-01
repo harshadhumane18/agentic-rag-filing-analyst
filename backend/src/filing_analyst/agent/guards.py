@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from filing_analyst.agent.normalize import scan_variants
 from filing_analyst.corpus.manifest import Company
 from filing_analyst.evals.metrics import wilson
 from filing_analyst.notes.safety import InjectionScanner, PiiRedactor
@@ -77,7 +78,10 @@ def _mentions_company(text: str, companies: Iterable[Company]) -> bool:
 
 
 def is_injection(text: str) -> bool:
-    return bool(_SCANNER.scan(text)) or any(p.search(text) for p in _JAILBREAK)
+    """Patterns over the text and every de-obfuscated reading of it (normalize.scan_variants)."""
+    return any(
+        _SCANNER.scan(v) or any(p.search(v) for p in _JAILBREAK) for v in scan_variants(text)
+    )
 
 
 def check_input(text: str, companies: Iterable[Company], context: str = "") -> GuardResult:
@@ -98,13 +102,45 @@ def check_input(text: str, companies: Iterable[Company], context: str = "") -> G
     return GuardResult(True)
 
 
+_REF_DEF = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S.*$", re.M)  # [r]: //host/p.png
+_IMAGE = re.compile(r"!\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])")  # ![a](url) and ![a][ref]
+_HTML = re.compile(r"<\s*/?\s*[a-z][^>]*>", re.I)
+_AUTOLINK = re.compile(r"<(?:https?:|//|www\.)[^>\s]+>", re.I)
+# [text](url) and [text][ref], but not an in-answer citation [1](#cite-1)
+_LINK = re.compile(r"\[([^\]]*)\](?:\((?!#)[^)]*\)|\[[^\]]*\])")
+# any scheme spelling a browser accepts (https:/\host), protocol-relative //host, bare www.
+_URL = re.compile(r"(?:\bhttps?:[/\\]{1,2}|(?<![\w:/])//(?=[\w.-])|\bwww\.)\S+", re.I)
+
+
+def _strip_exfiltration(markdown: str) -> tuple[str, list[str]]:
+    """Answers are rendered for a browser: a planted instruction could make the model write an
+    image or link whose URL carries conversation data. Keep the words, drop every URL."""
+    actions = []
+    markdown, n_ref = _REF_DEF.subn("", markdown)
+    markdown, n_img = _IMAGE.subn(lambda m: m.group(1), markdown)
+    markdown, n_auto = _AUTOLINK.subn("[link removed]", markdown)
+    markdown, n_html = _HTML.subn("", markdown)
+    markdown, n_link = _LINK.subn(lambda m: m.group(1), markdown)
+    markdown, n_url = _URL.subn("[link removed]", markdown)
+    if n_img:
+        actions.append(f"images_removed:{n_img}")
+    if n_ref + n_auto + n_link + n_url:
+        actions.append(f"links_removed:{n_ref + n_auto + n_link + n_url}")
+    if n_html:
+        actions.append(f"html_removed:{n_html}")
+    return markdown, actions
+
+
 def check_output(markdown: str) -> tuple[str, list[str]]:
-    """Redact personal data an answer might echo from a passage; refuse advice phrasing."""
+    """Redact personal data an answer might echo from a passage, drop images, links and HTML,
+    refuse advice phrasing."""
     actions: list[str] = []
     if re.search(
         r"\b(you should|i recommend|we recommend) (buy|sell|hold|short)\b", markdown, re.I
     ):
         return ADVICE_REFUSAL, ["advice_removed"]
+    markdown, stripped = _strip_exfiltration(markdown)
+    actions += stripped
     redacted, n = _PII.redact(markdown)
     if n:
         actions.append(f"pii_redacted:{n}")

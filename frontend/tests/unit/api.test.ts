@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, api, switchTeam } from "@/lib/api";
+import { ApiError, api, signOutEverywhere, switchTeam } from "@/lib/api";
 
 function respond(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -45,6 +45,22 @@ describe("switchTeam", () => {
     await switchTeam(qc);
     expect(qc.getQueryData(["conversations"])).toBeUndefined();
     expect(assign).toHaveBeenCalledWith("/login?switch=1");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("signOutEverywhere", () => {
+  it("ends every session, clears the cache and goes to the login page", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    const qc = new QueryClient();
+    qc.setQueryData(["conversations"], [{ id: "c" }]);
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    await signOutEverywhere(qc);
+    expect(fetchSpy.mock.calls[0][0]).toBe("/api/v1/auth/logout-all");
+    expect(fetchSpy.mock.calls[0][1]).toMatchObject({ method: "POST", credentials: "include" });
+    expect(qc.getQueryData(["conversations"])).toBeUndefined();
+    expect(assign).toHaveBeenCalledWith("/login");
     vi.unstubAllGlobals();
   });
 });

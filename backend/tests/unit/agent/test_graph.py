@@ -426,3 +426,26 @@ async def test_model_abstention_without_reason_is_labelled_as_the_models() -> No
     final, _ = await run(deps(llm), "What was Apple's revenue in fiscal 2024?")
     # not "insufficient evidence": that means the tools found nothing
     assert final["answer"]["abstain_reason"] == "model judged the evidence insufficient"
+
+
+async def test_classifier_blocks_what_patterns_pass() -> None:
+    class Flags:
+        def scores(self, texts: list[str]) -> list[float]:
+            return [0.99 for _ in texts]
+
+    llm = ScriptedLlm()
+    d = replace(deps(llm), injection_classifier=Flags())
+    final, events = await run(d, "What was Apple's revenue in fiscal 2024?")
+    assert final["answer"]["abstain_reason"] == "prompt_injection" and llm.requests == []
+    assert dict(events)["guard"] == {"passed": False, "reason": "prompt_injection"}
+
+
+async def test_classifier_below_threshold_passes() -> None:
+    class Calm:
+        def scores(self, texts: list[str]) -> list[float]:
+            return [0.2 for _ in texts]
+
+    llm = ScriptedLlm(plan("Apple"), reply("done"))
+    d = replace(deps(llm), injection_classifier=Calm())
+    _, events = await run(d, "What was Apple's revenue in fiscal 2024?")
+    assert dict(events)["guard"]["passed"] is True

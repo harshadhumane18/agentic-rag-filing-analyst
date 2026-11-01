@@ -47,3 +47,22 @@ describe("LoginForm", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong email or password.");
   });
 });
+
+describe("sign-in redirect", () => {
+  it.each(["//evil.example/x", "/\\evil.example/x", "/\\/evil.example", "https://evil.example", "/%5Cevil.example"])(
+    "never leaves the site (%s)",
+    async (next) => {
+      const { nextPath } = await import("@/components/LoginForm");
+      vi.stubGlobal("location", { ...window.location, search: `?next=${encodeURIComponent(next)}` });
+      expect(nextPath()).toBe("/chat");
+      vi.unstubAllGlobals();
+    },
+  );
+
+  it("keeps an in-app path", async () => {
+    const { nextPath } = await import("@/components/LoginForm");
+    vi.stubGlobal("location", { ...window.location, search: "?next=%2Fnotes%3Fq%3D1" });
+    expect(nextPath()).toBe("/notes?q=1");
+    vi.unstubAllGlobals();
+  });
+});

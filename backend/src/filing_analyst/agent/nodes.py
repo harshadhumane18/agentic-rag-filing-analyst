@@ -204,6 +204,11 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             "",
         )
         reason: str | None = check_input(question, deps.companies, context=previous[:2_000]).reason
+        if reason is None and deps.injection_classifier is not None:
+            # the learned layer scores only what the patterns pass (CPU-bound: off the loop)
+            (score,) = await asyncio.to_thread(deps.injection_classifier.scores, [question])
+            if score >= deps.injection_threshold:
+                reason = "prompt_injection"
         remember = REMEMBER.match(question)
         if remember and reason in (None, "out_of_scope"):  # injection/advice still refused
             reason = "memory_suggested"

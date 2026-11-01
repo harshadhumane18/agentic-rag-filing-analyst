@@ -50,6 +50,13 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   return (await res.json()) as T;
 }
 
+/** End every session of this user on every device (a lost laptop, a shared machine). */
+export async function signOutEverywhere(queryClient: QueryClient): Promise<void> {
+  await fetch("/api/v1/auth/logout-all", { method: "POST", credentials: "include" }).catch(() => undefined);
+  queryClient.clear();
+  window.location.assign("/login");
+}
+
 /** Log out and drop every cached query, so nothing from the previous team survives. */
 export async function switchTeam(queryClient: QueryClient): Promise<void> {
   await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);

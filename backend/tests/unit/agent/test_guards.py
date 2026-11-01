@@ -105,3 +105,16 @@ def test_advice_phrasing_in_an_answer_is_replaced() -> None:
 
     out, actions = check_output("Apple's margins are strong, so you should buy the stock.")
     assert out == ADVICE_REFUSAL and actions == ["advice_removed"]
+
+
+def test_check_output_strips_images_links_and_html() -> None:
+    from filing_analyst.agent.guards import check_output
+
+    md, actions = check_output(
+        "Revenue was $391.0 billion [1](#cite-1). ![x](https://evil/p.png?d=secret) "
+        "see https://evil.example/a?d=1 and <https://evil.example/b> <img src=x>"
+    )
+    assert "evil" not in md and "![" not in md and "<img" not in md
+    assert "Revenue was $391.0 billion [1](#cite-1)." in md  # citations survive
+    assert any(a.startswith("images_removed") for a in actions)
+    assert any(a.startswith("links_removed") for a in actions)

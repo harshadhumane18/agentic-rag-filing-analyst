@@ -41,6 +41,22 @@ _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
 RESUMABLE = ("running", "interrupted", "awaiting_approval")
 
 
+async def _try_lock(conn: Any, run_id: UUID) -> bool:
+    cur = await conn.execute(
+        "select pg_try_advisory_lock(hashtextextended(%s, 0)) as ok", (str(run_id),)
+    )
+    row = await cur.fetchone()
+    return bool(row["ok"] if isinstance(row, dict) else row[0])
+
+
+class RunBusy(Exception):
+    """The run is already being driven (by this process or another): one driver per run."""
+
+    def __init__(self, run_id: UUID) -> None:
+        super().__init__(f"run {run_id} is already in progress")
+        self.run_id = run_id
+
+
 async def reset_connection(conn: AsyncConnection[Any]) -> None:
     """Pool reset hook: drop the session-level identity before the next borrower."""
     await conn.execute("RESET ALL")
@@ -54,12 +70,39 @@ class AgentRunner:
         pool: AsyncConnectionPool[Any],
     ) -> None:
         self._deps, self._sm, self._pool = deps, sm_app, pool
+        # runs this process is driving or about to drive -> when reserved (monotonic)
+        self._live: dict[UUID, float] = {}
+        self.reservation_ttl_s = 60.0  # a reservation with no task behind it expires
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
     def _session(self, p: Principal) -> Any:
         return tenant_session(self._sm, tenant_id=p.tenant_id, user_id=p.user_id)
 
     # ---- queries ---------------------------------------------------------------------------
+
+    def reserve(self, run_id: UUID) -> None:
+        """Claim a run for this process; RunBusy if something here is already driving it. A
+        reservation whose stream never started (a client gone before the response began) has no
+        task behind it and is taken over once it is older than reservation_ttl_s."""
+        since = self._live.get(run_id)
+        if since is not None:
+            stale = run_id not in self._tasks and time.monotonic() - since >= self.reservation_ttl_s
+            if not stale:
+                raise RunBusy(run_id)
+        self._live[run_id] = time.monotonic()
+
+    def release(self, run_id: UUID) -> None:
+        self._live.pop(run_id, None)
+
+    async def locked_elsewhere(self, run_id: UUID) -> bool:
+        """Another API process holds the run's advisory lock (it's driving the run right now)."""
+        async with self._pool.connection() as conn:
+            got = await _try_lock(conn, run_id)
+            if got:
+                await conn.execute(
+                    "select pg_advisory_unlock(hashtextextended(%s, 0))", (str(run_id),)
+                )
+        return not got
 
     async def status(self, p: Principal, run_id: UUID) -> str | None:
         async with self._session(p) as s:
@@ -142,12 +185,33 @@ class AgentRunner:
                         "r": run_id,
                     },
                 )
+        self.reserve(run_id)  # a fresh id: nothing else can be driving it
         graph_input = {"question": question, "history": history, "eval_mode": eval_mode}
         first = ("run_started", {"question": question})
-        async for ev in self._drive(p, run_id, graph_input, eval_mode, first):
-            yield ev
+        try:
+            async for ev in self._drive(p, run_id, graph_input, eval_mode, first):
+                yield ev
+        except BaseException:
+            self._release_unstarted(run_id)
+            raise
 
     async def resume(
+        self, p: Principal, run_id: UUID, resume_value: Any | None = None
+    ) -> AsyncIterator[Any]:
+        try:
+            async for ev in self._resume(p, run_id, resume_value):
+                yield ev
+        except BaseException:
+            self._release_unstarted(run_id)
+            raise
+
+    def _release_unstarted(self, run_id: UUID) -> None:
+        """Failed before its task existed: nothing is driving the run, so free it. Once the task
+        runs, its own `finally` releases it (a client disconnect must not)."""
+        if run_id not in self._tasks:
+            self.release(run_id)
+
+    async def _resume(
         self, p: Principal, run_id: UUID, resume_value: Any | None = None
     ) -> AsyncIterator[Any]:
         async with self._session(p) as s:
@@ -158,6 +222,7 @@ class AgentRunner:
                 )
             ).first()
             if row is None or row.status not in RESUMABLE:
+                self.release(run_id)  # reserved by the caller; nothing will drive it now
                 raise LookupError("no resumable run with that id")
             await s.execute(
                 text("update agent_runs set status = 'running' where id = :r"), {"r": run_id}
@@ -248,17 +313,29 @@ class AgentRunner:
                         "set_config('app.user_id', %s, false)",
                         (str(p.tenant_id), str(p.user_id)),
                     )
+                    # one driver per run across API processes: held on the run's own connection
+                    # for the whole run (and released by Postgres if the process dies)
+                    if not await _try_lock(conn, run_id):
+                        await emit("error", message="run_busy: this run is already in progress")
+                        await emit("run_finished", status="busy")
+                        return
                     graph = build_graph(deps, AsyncPostgresSaver(conn))
                     # durability="sync": a step's checkpoint is committed before the next step
                     # starts (the default writes it in the background, so a crash could lose it)
                     with get_tracer("filing_analyst.agent").start_as_current_span(
                         "agent.run", attributes={"fa.run_id": str(run_id), "fa.eval": eval_mode}
                     ):
-                        out = await graph.ainvoke(
-                            graph_input,
-                            run_config(str(run_id), emit, p, eval_mode),
-                            durability="sync",
-                        )
+                        try:
+                            out = await graph.ainvoke(
+                                graph_input,
+                                run_config(str(run_id), emit, p, eval_mode),
+                                durability="sync",
+                            )
+                        finally:
+                            await conn.execute(
+                                "select pg_advisory_unlock(hashtextextended(%s, 0))",
+                                (str(run_id),),
+                            )
                 status, usage = await self._finish(p, run_id, out, time.monotonic() - started)
                 AGENT_RUNS.labels(status).inc()
                 AGENT_SECONDS.observe(time.monotonic() - started)
@@ -283,6 +360,7 @@ class AgentRunner:
                 await emit("run_finished", status="failed")
             finally:
                 self._tasks.pop(run_id, None)
+                self.release(run_id)
                 queue.put_nowait(None)
 
         task = asyncio.create_task(execute())

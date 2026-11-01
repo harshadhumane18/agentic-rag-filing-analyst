@@ -9,19 +9,23 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner, RunBusy
 from filing_analyst.api.errors import ApiError
-from filing_analyst.api.rate_limit import ask_limit
+from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import (
     Principal,
     Role,
     get_principal,
     principal_session,
     require_role,
+    require_scope,
 )
+from filing_analyst.config import Settings
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -68,6 +72,7 @@ async def ask(
 ) -> StreamingResponse:
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
+    require_scope(principal, "ask")
     runner = _runner(request)
     async with principal_session(request, principal) as s:
         if body.conversation_id is not None:
@@ -156,6 +161,26 @@ async def resume_run(
         raise ApiError(404, "not_found", "run not found")
     if status not in RESUMABLE:
         raise ApiError(409, "not_resumable", f"run is {status}")
+    settings: Settings = request.app.state.settings
+    wait = await check_rate(
+        request.app.state.sessionmaker,
+        principal,
+        "resume",
+        per_user=settings.rate_resume_per_user_per_min,
+        per_team=settings.rate_resume_per_team_per_min,
+    )
+    if wait:
+        raise too_many(wait)
+    try:
+        runner.reserve(run_id)
+    except RunBusy as exc:
+        raise ApiError(409, "run_busy", "This run is already in progress.") from exc
+    try:
+        if await runner.locked_elsewhere(run_id):
+            raise ApiError(409, "run_busy", "This run is already in progress.")
+    except BaseException:
+        runner.release(run_id)  # nothing will drive it: never leave the run 'busy'
+        raise
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
     return _stream(runner.resume(principal, run_id, value))
 
@@ -199,6 +224,11 @@ async def _decide(
         d = await decide(_deps(request), principal, approval_id, approve)
     except LookupError as exc:
         raise ApiError(409, "not_pending", str(exc)) from exc
+    async with principal_session(request, principal) as s:
+        await audit.record(
+            s, f"approval.{'approve' if approve else 'reject'}", tenant_id=principal.tenant_id,
+            actor=principal.user_id, target=str(approval_id), ip=client_ip(request),
+        )  # fmt: skip
     return {
         "id": str(d.approval_id),
         "status": d.status,

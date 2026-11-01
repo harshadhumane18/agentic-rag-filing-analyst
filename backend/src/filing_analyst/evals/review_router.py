@@ -16,7 +16,19 @@ from filing_analyst.evals.golden import Question, load_golden
 from filing_analyst.evals.judges import kappa
 
 router = APIRouter(prefix="/api/v1/evals/runs", tags=["review"])
-admin_only = require_role(Role.ADMIN)
+team_admin = require_role(Role.ADMIN)
+
+
+async def operator_only(request: Request, principal: Principal = Depends(team_admin)) -> Principal:
+    """Eval runs span every team's questions: an explicit platform operator, not just a team
+    admin (M10)."""
+    async with principal_session(request, principal) as s:
+        ok = await s.scalar(
+            text("select platform_operator from users where id = :u"), {"u": principal.user_id}
+        )
+    if not ok:
+        raise ApiError(403, "forbidden", "Eval review is for platform operators.")
+    return principal
 
 
 class LabelIn(BaseModel):
@@ -42,7 +54,7 @@ def stratified(questions: list[Question], n: int) -> list[Question]:
 
 @router.get("")
 async def list_runs(
-    request: Request, principal: Principal = Depends(admin_only)
+    request: Request, principal: Principal = Depends(operator_only)
 ) -> list[dict[str, Any]]:
     async with principal_session(request, principal) as s:
         rows = await s.execute(
@@ -77,7 +89,7 @@ async def review_sample(
     run_id: UUID,
     request: Request,
     n: int = Query(default=20, ge=1, le=60),
-    principal: Principal = Depends(admin_only),
+    principal: Principal = Depends(operator_only),
 ) -> list[dict[str, Any]]:
     async with principal_session(request, principal) as s:
         run = await _run(s, run_id)
@@ -116,7 +128,7 @@ async def review_sample(
 
 @router.post("/{run_id}/labels")
 async def label(
-    run_id: UUID, body: LabelIn, request: Request, principal: Principal = Depends(admin_only)
+    run_id: UUID, body: LabelIn, request: Request, principal: Principal = Depends(operator_only)
 ) -> dict[str, str]:
     async with principal_session(request, principal) as s:
         await _run(s, run_id)
@@ -140,7 +152,7 @@ async def label(
 
 @router.get("/{run_id}/agreement")
 async def agreement(
-    run_id: UUID, request: Request, principal: Principal = Depends(admin_only)
+    run_id: UUID, request: Request, principal: Principal = Depends(operator_only)
 ) -> dict[str, Any]:
     """How often the automated grade (code or judge) matches the human label."""
     async with principal_session(request, principal) as s:

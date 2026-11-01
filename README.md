@@ -69,18 +69,32 @@ v1 golden set, n = 108 questions with locatable gold evidence (a comparison need
 | + bge-reranker-base | 0.37 [0.29, 0.46] | 7.7 s | (too slow on CPU) |
 | + query rewriting (rules / LLM) | 0.26 / 0.28 | 1.4 s / 3.0 s | |
 
-### Security (M6–M7)
+### Security (M6–M7, M10)
 
 Full numbers come from [docs/reports/security.md](docs/reports/security.md) (`make security-report`).
 
 | Check | Result |
 |---|---|
-| Cross-team and cross-user leak probes (API, agent, tools, MCP, memory) | **28 probes, 0 leaks**, with positive controls |
+| Cross-team and cross-user leak probes (API, agent, tools, MCP, memory, API keys) | **32 probes, 0 leaks**, with positive controls |
+| Answer exfiltration (images, links, reference links, raw HTML) | 10 probes, 0 leaks; answers never render images or outbound links, and a CSP backs it up |
 | Injection / advice / out-of-scope guards (in-sample) | 100% blocked (n = 35 / 30 / 35) |
 | False positives on legitimate questions | 0 / 182 (95% CI 0–2.1%) |
-| Held-out `deepset/prompt-injections` attacks | 98% blocked overall. The injection patterns alone catch 9.5%; the scope guard catches the rest ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)). |
+| Held-out `deepset/prompt-injections` attacks | 98% blocked overall. The injection patterns alone catch 10%, and the local classifier lifts that to 43%; the scope guard catches the rest ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)). |
+| Obfuscated / multilingual attacks | 100% / 95% flagged (patterns + local classifier), 0/182 false positives |
 | Planted instructions in notes and memories | Stay inside escaped untrusted-data wrappers; flagged memories are refused at save |
 | Calculator sandbox | 22 escape expressions refused; the container is non-root, read-only and has no egress |
+
+**Account and data controls (M10)**, each with integration tests:
+- **API keys:** each key is its own non-loginable service user, so it can never reach its creator's conversations or memories. Keys are limited to MCP and `/ask`, with scopes, expiry and per-key rate limits.
+- **Sign-in:** progressive lockout, counted atomically per email and IP, behind a trusted-proxy client IP, with argon2 off the event loop.
+- **Sessions:** cross-site requests refused, a `__Host-` cookie, a 4-hour idle timeout, "sign out on all devices".
+- **Team membership:** invitations the invitee accepts with their own password, instead of silent adds.
+- **Audit log:** an activity log for team admins.
+- **Data and runs:**
+  - only a note's author or an admin can delete it
+  - deleting a conversation removes its runs, events and checkpoints
+  - a run has one driver at a time
+- **Inputs:** request bodies are capped before parsing, and PDFs are parsed in a resource-limited child process.
 
 ### Cost and latency
 
@@ -202,7 +216,7 @@ API docs: <http://localhost:8000/docs>
 
 - **The accuracy numbers come from a local 7B model.** Calculations (0.11 correct) and multi-company comparisons (0.12) are weak at that size. The production-model run is pending, quota-bound.
 - **The golden set is generated, then frozen.** XBRL templates, LLM-drafted narrative questions filtered by quote checks, and unanswerables. Two of its "future period" questions have since become answerable (see the failure analysis). There is no human-labelled set yet. The Review page is built for an owner spot check of 20 answers, which hasn't been done yet. The NLI calibration labels are by construction, not human ([ADR-0010](docs/adr/0010-nli-claim-verification.md)).
-- **The guards are patterns.** Out-of-domain injections are caught mostly by the scope guard, so the real boundary is RLS plus untrusted-data escaping, not the classifier ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)).
+- **The guards are patterns plus a small local classifier.** They still miss more than half of the held-out injection set. The real boundary is RLS plus untrusted-data escaping, not the classifier ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)).
 - **The corpus is 32 US companies, FY2022–FY2024** (plus later filings ingested on request). Answers are only as current as the ingested filings, and there is no web search ([ADR-0011](docs/adr/0011-no-web-search.md)).
 - **Free-tier rate limits shape everything.** Batch evals pace themselves and can take hours. Interactive use is fine.
 - **Deployment is a documented path, not a running cloud deployment.** api and worker don't have a read-only root filesystem yet ([hardening review](docs/hardening.md)).
