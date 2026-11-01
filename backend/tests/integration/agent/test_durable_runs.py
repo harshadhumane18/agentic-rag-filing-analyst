@@ -27,8 +27,8 @@ def slow_registry(gate: asyncio.Event, calls: dict[str, int]) -> Registry:
 async def started_run(runner: AgentRunner, p: Any, calls: dict[str, int] | None = None) -> Any:
     async for ev in runner.start(p, "What was Apple's revenue in fiscal 2024?"):
         if ev.type == "tool_call":
-            while calls is not None and calls["n"] < 1:  # the tool itself has started
-                await asyncio.sleep(0.01)  # noqa: ASYNC110 - polls a counter the tool bumps
+            while calls is not None and calls["n"] < 1:  # noqa: ASYNC110 - the tool bumps a counter
+                await asyncio.sleep(0.01)
             return ev.run_id
     raise AssertionError("no tool call")
 
