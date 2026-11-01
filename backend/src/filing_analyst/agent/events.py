@@ -96,7 +96,11 @@ class AbstainEvent(_Event):
 
 
 class ErrorEvent(_Event):
+    """What failed, as a code and a generic message; the details stay in the logs and on the
+    run row (agent_runs.error), never in the stream (M11)."""
+
     type: Literal["error"] = "error"
+    code: str = "internal_error"
     message: str
 
 

@@ -38,9 +38,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import AgentEvent
 from filing_analyst.agent.graph import build_graph, run_config
+from filing_analyst.agent.nodes import TimeBudgetExhausted
 from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.auth.principal import Principal, Role
 from filing_analyst.db.tenant import tenant_session
+from filing_analyst.llm.errors import (
+    AllProvidersFailedError,
+    NoAllowedProviderError,
+    PinnedRouteUnavailableError,
+)
 from filing_analyst.llm.types import ChatResponse
 from filing_analyst.memory.context import ConversationContext
 from filing_analyst.metrics import AGENT_RUNS, AGENT_SECONDS, RUNS_IN_FLIGHT
@@ -48,6 +54,32 @@ from filing_analyst.telemetry import get_tracer
 
 _EVENT: TypeAdapter[Any] = TypeAdapter(AgentEvent)
 RESUMABLE = ("queued", "running", "interrupted", "awaiting_approval")
+# what a client is told when a run fails (the exception itself goes to the log and the row)
+ERROR_MESSAGES = {
+    "provider_unavailable": "The language models are unavailable right now. Try again shortly.",
+    "time_budget_exhausted": "The question took longer than its time budget.",
+    "internal_error": "Something went wrong on our side. The run was recorded for review.",
+}
+
+
+def error_code(exc: BaseException) -> str:
+    if isinstance(
+        exc, AllProvidersFailedError | NoAllowedProviderError | PinnedRouteUnavailableError
+    ):
+        return "provider_unavailable"
+    if isinstance(exc, TimeBudgetExhausted | TimeoutError):
+        return "time_budget_exhausted"
+    return "internal_error"
+
+
+def public_error(stored: str | None) -> str | None:
+    """The code part of agent_runs.error ("code: Type: details")."""
+    if not stored:
+        return None
+    code = stored.split(":", 1)[0]
+    return code if code in ERROR_MESSAGES else "internal_error"
+
+
 log = logging.getLogger(__name__)
 
 
@@ -459,15 +491,17 @@ class AgentRunner:
                     await self._release_lease(run_id, "queued")
                 raise
             except Exception as exc:  # a failed run is recorded, never silently lost
+                code = error_code(exc)
+                log.exception("run %s failed (%s)", run_id, code)
                 async with self._session(p) as s:
                     await s.execute(
                         text(
                             "update agent_runs set status = 'failed', error = :e, "
                             "finished_at = now() where id = :r"
                         ),
-                        {"e": f"{type(exc).__name__}: {exc}"[:500], "r": run_id},
+                        {"e": f"{code}: {type(exc).__name__}: {exc}"[:500], "r": run_id},
                     )
-                await emit("error", message=f"{type(exc).__name__}: {exc}"[:500])
+                await emit("error", code=code, message=ERROR_MESSAGES[code])
                 await emit("run_finished", status="failed")
                 await self._release_lease(run_id, "keep")
             finally:

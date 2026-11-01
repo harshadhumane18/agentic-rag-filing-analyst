@@ -15,7 +15,7 @@ from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner, public_error
 from filing_analyst.api.errors import ApiError
 from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
 from filing_analyst.audit import client_ip
@@ -190,7 +190,7 @@ async def get_run(
             "latency_ms": r.latency_ms,
         },
         "answer": r.answer,
-        "error": r.error,
+        "error": public_error(r.error),  # the details are for operators (logs, the row)
         "created_at": r.created_at.isoformat(),
         "finished_at": r.finished_at.isoformat() if r.finished_at else None,
     }

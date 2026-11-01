@@ -14,6 +14,12 @@ class CalcClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
+    async def healthy(self) -> bool:
+        try:
+            return (await self._http.get("health")).status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def eval(self, expr: str, variables: dict[str, Decimal]) -> Decimal:
         try:
             resp = await self._http.post(

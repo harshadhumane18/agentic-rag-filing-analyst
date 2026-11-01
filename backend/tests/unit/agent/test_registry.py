@@ -61,5 +61,25 @@ async def test_transient_failures_are_retried_then_reported() -> None:
     assert not failed.ok and "unavailable after 3 attempts" in (failed.error or "")
 
 
+async def test_a_crashing_tool_is_reported_without_its_exception_text() -> None:
+    async def broken(ctx: ToolContext, args: Any) -> ToolResult:
+        raise RuntimeError("password=hunter2 at db-internal:5432")
+
+    async def db_down(ctx: ToolContext, args: Any) -> ToolResult:
+        from sqlalchemy.exc import OperationalError
+
+        raise OperationalError("select", {}, Exception("host db-internal:5432 refused"))
+
+    reg = Registry(
+        [Tool("broken", "", EchoArgs, False, broken), Tool("db", "", EchoArgs, False, db_down)]
+    )
+    reg.sleep = _no_sleep  # type: ignore[method-assign]
+    for name in ("broken", "db"):
+        r = await reg.call(name, {"text": "x"}, CTX)
+        assert (
+            not r.ok and "db-internal" not in (r.error or "") and "hunter2" not in (r.error or "")
+        )
+
+
 async def _no_sleep(seconds: float) -> None:
     return None

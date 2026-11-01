@@ -115,6 +115,18 @@ class LlmClient:
         for p in self._providers.values():
             await p.aclose()
 
+    async def health(self) -> tuple[dict[str, str], set[str]]:
+        """Each configured route's breaker state ("closed", "open", "half_open", or
+        "unconfigured" without an API key), and the providers switched off, for /health/deps."""
+        routes = {(r.provider, r.model) for rs in self._cfg.roles.values() for r in rs}
+        states: dict[str, str] = {}
+        for p, m in sorted(routes):
+            b = self._breakers.get((p, m))
+            states[f"{p}/{m}"] = (
+                b.state if b else "closed" if p in self._providers else "unconfigured"
+            )
+        return states, await self._switched_off()
+
     async def chat(
         self,
         req: ChatRequest,

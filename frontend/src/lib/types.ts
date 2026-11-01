@@ -59,7 +59,7 @@ export type AgentEvent =
     })
   | (Base & { type: "answer"; answer: Answer })
   | (Base & { type: "abstain"; reason: string })
-  | (Base & { type: "error"; message: string })
+  | (Base & { type: "error"; code: string; message: string })
   | (Base & { type: "run_finished"; status: string; steps: number; tokens: number });
 
 export type Me = {

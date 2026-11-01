@@ -5,17 +5,21 @@ against the tool's model and turns any failure into a `ToolResult(ok=False)` the
 """
 
 import asyncio
+import logging
 import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from langgraph.errors import GraphBubbleUp
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from filing_analyst.agent.state import Evidence
 from filing_analyst.auth.principal import Principal
 from filing_analyst.llm.types import ToolSpec
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from filing_analyst.agent.deps import AgentDeps
@@ -88,12 +92,19 @@ class Registry:
             try:
                 result = await tool.run(ctx, args)
                 break
-            except (TransientToolError, OperationalError, InterfaceError) as exc:
+            except (TransientToolError, OperationalError, InterfaceError):
                 if attempt == ATTEMPTS - 1:
+                    # the details go to the log only: the error is shown in the agent's steps
+                    log.warning(
+                        "tool %s unavailable after %d attempts", name, ATTEMPTS, exc_info=True
+                    )
                     return ToolResult(
-                        ok=False,
-                        summary="",
-                        error=f"{name} unavailable after {ATTEMPTS} attempts ({exc})",
+                        ok=False, summary="", error=f"{name} unavailable after {ATTEMPTS} attempts"
                     )
                 await self.sleep(BACKOFF_S * 2**attempt * (1 + random.random()))  # noqa: S311
+            except GraphBubbleUp:  # LangGraph control flow (an interrupt), not a failure
+                raise
+            except Exception:  # a bug in one tool: the agent carries on without it (M11)
+                log.exception("tool %s failed", name)
+                return ToolResult(ok=False, summary="", error=f"{name} failed")
         return ToolResult(result.ok, result.summary[:SUMMARY_LIMIT], result.evidence, result.error)
