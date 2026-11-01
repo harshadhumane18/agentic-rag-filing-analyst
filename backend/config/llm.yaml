@@ -57,3 +57,12 @@ prices:
   gemini/gemini-flash-lite-latest: {input_per_mtok: 0.10, output_per_mtok: 0.40}
   "openrouter/openai/gpt-oss-120b:free": {input_per_mtok: 0.15, output_per_mtok: 0.75}
   "ollama/qwen2.5:7b-instruct": {input_per_mtok: 0.0, output_per_mtok: 0.0}
+
+# Free-tier quotas per model (M11): calls wait for them instead of drawing 429s. Approximate
+# published figures; Groq's x-ratelimit-* response headers correct the estimate on every call.
+limits:
+  groq/openai/gpt-oss-120b: {requests_per_min: 30, tokens_per_min: 8000}
+  groq/openai/gpt-oss-20b: {requests_per_min: 30, tokens_per_min: 8000}
+  gemini/gemini-flash-latest: {requests_per_min: 10}
+  gemini/gemini-flash-lite-latest: {requests_per_min: 15}
+  "openrouter/openai/gpt-oss-120b:free": {requests_per_min: 20}

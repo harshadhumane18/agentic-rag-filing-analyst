@@ -32,10 +32,18 @@ class Price(_Frozen):
     output_per_mtok: float
 
 
+class Limit(_Frozen):
+    """A model's quota on its provider (free tiers): calls wait for it instead of drawing 429s."""
+
+    requests_per_min: float | None = None
+    tokens_per_min: float | None = None
+
+
 class LlmConfig(_Frozen):
     providers: dict[str, ProviderConfig]
     roles: dict[str, list[RouteConfig]]
     prices: dict[str, Price] = {}
+    limits: dict[str, Limit] = {}  # "provider/model" -> quota
 
     @model_validator(mode="after")
     def _check_routes(self) -> "LlmConfig":

@@ -1,6 +1,7 @@
 """OpenAI-compatible Chat Completions adapter (Groq, Gemini, OpenRouter, Ollama)."""
 
 import json
+import re
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -31,6 +32,42 @@ def _retry_after(value: str | None) -> float | None:
 _UNSUPPORTED_CODES = frozenset(
     {"tool_use_failed", "model_decommissioned", "model_not_found", "context_length_exceeded"}
 )
+
+
+_DURATION = re.compile(
+    r"(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m(?!s))?(?:(\d+(?:\.\d+)?)s)?(?:(\d+(?:\.\d+)?)ms)?$"
+)
+
+
+def _seconds(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    m = _DURATION.match(value.strip())
+    if not m or not any(m.groups()):
+        return None
+    h, mi, se, ms = (float(g) if g else 0.0 for g in m.groups())
+    return h * 3600 + mi * 60 + se + ms / 1000
+
+
+def _int(value: str | None) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def parse_rate_limit(headers: httpx.Headers) -> tuple[int | None, int | None, float | None] | None:
+    """(remaining requests, remaining tokens, seconds until tokens reset) from the OpenAI-style
+    headers Groq and others send; None when the provider sends none."""
+    req = _int(headers.get("x-ratelimit-remaining-requests"))
+    tok = _int(headers.get("x-ratelimit-remaining-tokens"))
+    if req is None and tok is None:
+        return None
+    return req, tok, _seconds(headers.get("x-ratelimit-reset-tokens"))
 
 
 def _error_code(resp: httpx.Response) -> str:
@@ -151,7 +188,9 @@ class OpenAICompatProvider:
             raise ProviderError(
                 self.name, ErrorKind.MALFORMED, 200, detail="non-JSON body"
             ) from exc
-        return self.parse_response(self.name, model, body, latency_ms)
+        parsed = self.parse_response(self.name, model, body, latency_ms)
+        limits = parse_rate_limit(resp.headers)
+        return parsed.model_copy(update={"rate_limit": limits}) if limits else parsed
 
     def _http_error(self, resp: httpx.Response) -> ProviderError:
         status = resp.status_code

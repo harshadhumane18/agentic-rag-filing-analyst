@@ -39,6 +39,12 @@ LLM_SECONDS = Histogram(
 LLM_FALLBACKS = Counter(
     "fa_llm_fallbacks", "Answers served by a fallback provider", ["role"], registry=REGISTRY
 )
+LLM_SWITCHES = Counter(
+    "fa_llm_model_switches",
+    "Runs moved to another model mid-run (they then stay on it)",
+    ["role"],
+    registry=REGISTRY,
+)
 GUARD_BLOCKS = Counter(
     "fa_guard_blocks", "Questions refused by a guard", ["reason"], registry=REGISTRY
 )

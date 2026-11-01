@@ -65,3 +65,5 @@ class ChatResponse(_Frozen):
     model: str
     latency_ms: int
     cached: bool = False
+    # (remaining requests, remaining tokens, seconds until tokens reset), from response headers
+    rate_limit: tuple[int | None, int | None, float | None] | None = None
