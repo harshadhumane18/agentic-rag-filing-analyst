@@ -2,41 +2,16 @@ import json
 from typing import Any
 
 import httpx2
-from mcp.client.session import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from filing_analyst.db.tenant import tenant_session
 from tests.embedders import HashEmbedder
+from tests.integration.agent.mcp_helpers import call_tools, key_for
 from tests.integration.agent.test_api import ask, clients  # noqa: F401 - fixture
 
 SM = async_sessionmaker[AsyncSession]
 NOTE = "Zephyrine channel checks point to Apple services upside."
-
-
-async def key_for(client: Any) -> str:
-    r = await client.post("/api/v1/api-keys", json={"name": "mcp"})
-    return str(r.json()["key"])
-
-
-async def call_tools(
-    app: Any, key: str, calls: list[tuple[str, dict[str, Any]]]
-) -> tuple[list[str], list[str]]:
-    transport = httpx2.ASGITransport(app=app)
-    headers = {"Authorization": f"Bearer {key}"}
-    async with httpx2.AsyncClient(
-        transport=transport, base_url="http://test", headers=headers
-    ) as http:
-        async with streamable_http_client("http://test/mcp/", http_client=http) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                names = [t.name for t in (await session.list_tools()).tools]
-                outputs = []
-                for name, args in calls:
-                    res = await session.call_tool(name, args)
-                    outputs.append(res.content[0].text)  # type: ignore[union-attr]
-    return names, outputs
 
 
 async def test_mcp_tools_are_scoped_by_team_api_key(

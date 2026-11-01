@@ -38,7 +38,16 @@ async def test_list_never_returns_secret(api: httpx.AsyncClient, single: SeedUse
     r = await api.get(KEYS)
     assert r.status_code == 200 and len(r.json()) == 1
     assert full not in r.text and "hash" not in r.text
-    assert set(r.json()[0]) == {"id", "name", "prefix", "created_at", "last_used_at", "revoked"}
+    assert set(r.json()[0]) == {
+        "id",
+        "name",
+        "prefix",
+        "created_at",
+        "last_used_at",
+        "revoked",
+        "scopes",
+        "expires_at",
+    }
 
 
 async def test_revoked_key_rejected(
@@ -73,8 +82,10 @@ async def test_key_is_scoped_to_its_team(
     await login(api, single)
     key = (await api.post(KEYS, json={"name": "k"})).json()["key"]
     async with client_for(build_app(migrated_db)) as anon:
-        r = await anon.get("/probe/tenants", headers=bearer(key))
-    assert r.json() == ["northwind"]
+        r = await anon.get("/api/v1/auth/me", headers=bearer(key))
+        other = await anon.get("/probe/tenants", headers=bearer(key))
+    assert r.json()["team"]["slug"] == "northwind"
+    assert other.status_code == 403  # keys reach only MCP, /ask and /auth/me (M10)
 
 
 async def test_cannot_revoke_other_teams_key(

@@ -75,16 +75,32 @@ async def add_session(
 async def add_api_key(
     owner_engine: AsyncEngine, tenant_id: UUID, created_by: UUID, *, revoked: bool = False
 ) -> bytes:
+    """A key with its own service user (M10), the way auth.create_api_key makes one."""
     key_hash = hashlib.sha256(secrets.token_bytes(16)).digest()
     async with owner_engine.begin() as c:
+        service = (
+            await c.execute(
+                text(
+                    "insert into users (email, password_hash, display_name, kind) values "
+                    "('key-' || gen_random_uuid() || '@keys.invalid', '!', 'API key: k', "
+                    "'service') returning id"
+                )
+            )
+        ).scalar_one()
+        await c.execute(
+            text(
+                "insert into memberships (user_id, tenant_id, role) values (:s, :t, 'analyst')"
+            ),
+            {"s": service, "t": tenant_id},
+        )
         await c.execute(
             text(
                 "insert into api_keys (tenant_id, created_by, name, prefix, key_hash, "
-                "revoked_at) values (:t, :u, 'k', 'abcd1234', :h, "
+                "principal_user_id, revoked_at) values (:t, :u, 'k', 'abcd1234', :h, :s, "
                 + ("now()" if revoked else "null")
                 + ")"
             ),
-            {"t": tenant_id, "u": created_by, "h": key_hash},
+            {"t": tenant_id, "u": created_by, "h": key_hash, "s": service},
         )
     return key_hash
 

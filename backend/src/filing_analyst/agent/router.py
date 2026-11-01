@@ -21,6 +21,7 @@ from filing_analyst.auth.principal import (
     get_principal,
     principal_session,
     require_role,
+    require_scope,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
@@ -68,6 +69,7 @@ async def ask(
 ) -> StreamingResponse:
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
+    require_scope(principal, "ask")
     runner = _runner(request)
     async with principal_session(request, principal) as s:
         if body.conversation_id is not None:

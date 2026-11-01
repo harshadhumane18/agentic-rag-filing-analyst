@@ -47,7 +47,24 @@ def build_mcp(app: FastAPI) -> MCPServer:
             raise RuntimeError("the research agent is not running")
         return ToolContext(_principal(), {}, deps)
 
+    async def guard(scope: str) -> str | None:
+        """The key's scope, then the per-key MCP rate limit; an error string, or None."""
+        p = _principal()
+        if p.via == "api_key" and scope not in p.scopes:
+            return f"error: missing scope {scope}"
+        s = app.state.settings
+        wait = await check_rate(
+            app.state.sessionmaker,
+            p,
+            "mcp",
+            per_user=s.rate_mcp_per_key_per_min,
+            per_team=s.rate_mcp_per_team_per_min,
+        )
+        return f"error: rate limited, try again in {wait} seconds" if wait else None
+
     async def call(name: str, args: dict[str, Any]) -> str:
+        if (refused := await guard("read")) is not None:
+            return refused
         c = ctx()
         result = await c.deps.registry.call(name, args, c)
         if not result.ok:
@@ -86,6 +103,8 @@ def build_mcp(app: FastAPI) -> MCPServer:
 
     @mcp.tool(description="Ask the research analyst; returns a verified, cited answer or abstains.")
     async def ask_analyst(question: str) -> str:
+        if (refused := await guard("ask")) is not None:
+            return refused
         runner = getattr(app.state, "agent_runner", None)
         if runner is None:
             return "error: the research agent is not running"

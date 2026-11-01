@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     retrieval_config_path: Path = Path("config/retrieval.yaml")
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)
+    # every MCP tool call, per API key and per team (search and fact lookups are cheap but
+    # unbounded otherwise)
+    rate_mcp_per_key_per_min: int = Field(default=30, ge=1)
+    rate_mcp_per_team_per_min: int = Field(default=120, ge=1)
     rate_ask_per_team_per_min: int = Field(default=40, ge=1)
 
     @field_validator("sec_user_agent")

@@ -204,3 +204,54 @@ async def test_contoso_cannot_reach_northwind(
         "control failed: probes can't see the note"
     )
     assert leaks == [], f"LEAKS: {leaks}"
+
+
+async def test_team_key_cannot_reach_its_creators_data(
+    clients: dict[str, Any],
+    worker_sessionmaker: Any,
+    app_sessionmaker: Any,
+    agent_deps: Any,
+    probe: Any,
+) -> None:
+    """M10: a key acts as its own service user. Before, it resolved to its creator and could
+    read the creator's conversations, runs and memories."""
+    import httpx
+    from sqlalchemy import text
+
+    from filing_analyst.db.tenant import tenant_session
+
+    ada, app = clients["ada"], clients["ada"]._transport.app
+    a = await _plant(clients, worker_sessionmaker)
+    assert (await ada.post("/api/v1/memories", json={"content": "ada prefers margins"})).status_code
+    key = (await ada.post("/api/v1/api-keys", json={"name": "probe"})).json()["key"]
+    headers = {"Authorization": f"Bearer {key}"}
+    leaks = []
+
+    async def check(name: str, ok: bool) -> None:
+        if not probe("leaks", name, ok):
+            leaks.append(name)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers
+    ) as k:
+        for path in ("/api/v1/conversations", "/api/v1/memories", f"/api/v1/runs/{a['run']}"):
+            r = await k.get(path)
+            await check(f"key: creator's {path.split('/')[3]}", r.status_code == 403)
+        me = (await k.get("/api/v1/auth/me")).json()
+    async with tenant_session(  # the app role, under RLS, as the key's own user
+        app_sessionmaker, tenant_id=me["team"]["id"], user_id=me["user_id"]
+    ) as s:
+        convs = await s.scalar(text("select count(*) from conversations"))
+        mems = await s.scalar(text("select count(*) from memories"))
+        runs = await s.scalar(text("select count(*) from agent_runs"))
+    creator = (await ada.get("/api/v1/auth/me")).json()
+    async with tenant_session(
+        app_sessionmaker, tenant_id=creator["team"]["id"], user_id=creator["user_id"]
+    ) as s:  # positive control: the creator does see them
+        theirs = [
+            await s.scalar(text(f"select count(*) from {t}"))  # noqa: S608 - fixed names
+            for t in ("conversations", "memories", "agent_runs")
+        ]
+    await check("key: creator's rows under RLS", (convs, mems, runs) == (0, 0, 0))
+    assert all(n > 0 for n in theirs), theirs
+    assert leaks == []

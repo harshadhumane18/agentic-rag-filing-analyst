@@ -54,7 +54,8 @@ async def list_members(
         rows = await s.execute(
             text(
                 "select m.user_id, u.email, m.role, m.created_at from memberships m "
-                "join users u on u.id = m.user_id where m.tenant_id = :t order by u.email"
+                "join users u on u.id = m.user_id where m.tenant_id = :t and u.kind = 'human' "
+                "order by u.email"
             ),
             {"t": principal.tenant_id},
         )

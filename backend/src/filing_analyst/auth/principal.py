@@ -16,6 +16,9 @@ from filing_analyst.auth.tokens import token_hash
 from filing_analyst.db.tenant import tenant_session
 
 SESSION_COOKIE = "fa_session"
+# A team API key is for machines: MCP and the ask endpoint (plus /auth/me to check a key).
+# Everything owned by a person (conversations, memories, notes, keys, team) is session-only.
+API_KEY_ROUTES = ("/mcp", "/api/v1/ask", "/api/v1/auth/me")
 
 
 class Role(StrEnum):
@@ -29,6 +32,8 @@ class Principal:
     tenant_id: UUID
     role: Role
     via: Literal["session", "api_key"]
+    scopes: frozenset[str] = frozenset()  # an API key's scopes ("read", "ask"); empty for a person
+    api_key_id: UUID | None = None
 
 
 async def resolve_session_token(request: Request, token: str) -> Principal | None:
@@ -45,18 +50,27 @@ async def resolve_session_token(request: Request, token: str) -> Principal | Non
 
 
 async def resolve_api_key(request: Request, key: str) -> Principal | None:
-    """API keys act as an analyst of their team (never admin), on behalf of their creator."""
+    """A key acts as its own service user: an analyst of its team, never its creator, so nothing
+    a person owns is reachable with it (M10)."""
     async with tenant_session(request.app.state.sessionmaker, tenant_id=None, user_id=None) as s:
         row = (
             await s.execute(
-                text("select api_key_id, tenant_id, created_by from auth.resolve_api_key(:h)"),
+                text(
+                    "select api_key_id, tenant_id, principal_user_id, scopes "
+                    "from auth.resolve_api_key(:h)"
+                ),
                 {"h": token_hash(key)},
             )
         ).first()
     if row is None:
         return None
     principal = Principal(
-        UUID(str(row.created_by)), UUID(str(row.tenant_id)), Role.ANALYST, "api_key"
+        UUID(str(row.principal_user_id)),
+        UUID(str(row.tenant_id)),
+        Role.ANALYST,
+        "api_key",
+        frozenset(row.scopes),
+        UUID(str(row.api_key_id)),
     )
     async with principal_session(request, principal) as s:
         await s.execute(
@@ -72,8 +86,18 @@ async def get_principal(request: Request) -> Principal:
     scheme, _, credential = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer" and credential.startswith("fa_"):
         if (principal := await resolve_api_key(request, credential.strip())) is not None:
+            if not request.url.path.startswith(API_KEY_ROUTES):
+                raise ApiError(
+                    403, "api_key_not_allowed", "API keys can only be used with MCP and /ask."
+                )
             return principal
     raise ApiError(401, "not_authenticated", "Authentication required.")
+
+
+def require_scope(principal: Principal, scope: str) -> None:
+    """People have every scope; a key only the ones it was created with."""
+    if principal.via == "api_key" and scope not in principal.scopes:
+        raise ApiError(403, "missing_scope", f"This API key lacks the {scope!r} scope.")
 
 
 def require_role(role: Role) -> Callable[..., Awaitable[Principal]]:
