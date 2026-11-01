@@ -85,6 +85,7 @@ def create_app(
     app.include_router(conversations_router.router)
     app.include_router(agent_router.router)
     app.include_router(teams_router.router)
+    app.include_router(teams_router.team_router)
     app.include_router(notifications_router.router)
     app.include_router(review_router.router)
     app.include_router(memory_router.router)

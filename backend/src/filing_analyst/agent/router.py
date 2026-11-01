@@ -9,12 +9,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
 from filing_analyst.agent.runner import RESUMABLE, AgentRunner, RunBusy
 from filing_analyst.api.errors import ApiError
 from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import (
     Principal,
     Role,
@@ -219,6 +221,11 @@ async def _decide(
         d = await decide(_deps(request), principal, approval_id, approve)
     except LookupError as exc:
         raise ApiError(409, "not_pending", str(exc)) from exc
+    async with principal_session(request, principal) as s:
+        await audit.record(
+            s, f"approval.{'approve' if approve else 'reject'}", tenant_id=principal.tenant_id,
+            actor=principal.user_id, target=str(approval_id), ip=client_ip(request),
+        )  # fmt: skip
     return {
         "id": str(d.approval_id),
         "status": d.status,

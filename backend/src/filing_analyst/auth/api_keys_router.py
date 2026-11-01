@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.api_keys import generate_api_key
 from filing_analyst.auth.principal import Principal, Role, principal_session, require_role
 from filing_analyst.auth.tokens import token_hash
@@ -39,6 +41,10 @@ async def create_key(
                 {"n": body.name, "p": prefix, "h": token_hash(full), "sc": scopes, "x": expires_at},
             )
         ).scalar_one()
+        await audit.record(
+            s, "api_key.create", tenant_id=principal.tenant_id, actor=principal.user_id,
+            target=str(key_id), ip=client_ip(request), detail={"scopes": scopes},
+        )  # fmt: skip
     return {
         "id": str(key_id),
         "name": body.name,
@@ -91,6 +97,11 @@ async def revoke_key(
                 {"id": key_id},
             )
         ).first()
+        if hit is not None:
+            await audit.record(
+                s, "api_key.revoke", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(key_id), ip=client_ip(request),
+            )  # fmt: skip
     if hit is None:
         raise ApiError(404, "not_found", "API key not found.")
     return Response(status_code=204)

@@ -12,7 +12,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import (
     Principal,
     Role,
@@ -20,12 +22,14 @@ from filing_analyst.auth.principal import (
     principal_session,
     require_role,
 )
+from filing_analyst.auth.tokens import new_token, token_hash
 
 router = APIRouter(prefix="/api/v1/team/members", tags=["team"])
 _ERRORS = {
     "42501": (403, "forbidden", "Only a team admin can change members."),
     "P0001": (409, "last_admin", "A team needs at least one admin."),
     "P0002": (404, "not_found", "No such user or member."),
+    "P0003": (409, "already_member", "That person is already on this team."),
 }
 
 
@@ -71,17 +75,30 @@ async def list_members(
 
 
 @router.post("", status_code=201)
-async def add_member(
+async def invite_member(
     body: AddMember, request: Request, principal: Principal = Depends(require_role(Role.ADMIN))
 ) -> dict[str, str]:
+    """An invitation, not a silent add: the person joins only by opening the one-time link and
+    confirming with their own password. The link is shown once (only its hash is stored)."""
+    token = new_token()
     try:
         async with principal_session(request, principal) as s:
-            uid = await s.scalar(
-                text("select auth.add_member(:e, :r)"), {"e": body.email, "r": body.role}
+            inv = await s.scalar(
+                text("select auth.invite_member(:e, :r, :h)"),
+                {"e": body.email, "r": body.role, "h": token_hash(token)},
             )
+            await audit.record(
+                s, "member.invite", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(inv), ip=client_ip(request), detail={"role": body.role},
+            )  # fmt: skip
     except DBAPIError as exc:
         raise _mapped(exc) from exc
-    return {"user_id": str(uid), "role": body.role}
+    return {
+        "status": "invited",
+        "email": body.email,
+        "role": body.role,
+        "invite_url": f"/invite/{token}",
+    }
 
 
 @router.patch("/{user_id}")
@@ -96,6 +113,10 @@ async def set_role(
             await s.execute(
                 text("select auth.set_member_role(:u, :r)"), {"u": user_id, "r": body.role}
             )
+            await audit.record(
+                s, "member.role", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(user_id), ip=client_ip(request), detail={"role": body.role},
+            )  # fmt: skip
     except DBAPIError as exc:
         raise _mapped(exc) from exc
     return {"user_id": str(user_id), "role": body.role}
@@ -108,6 +129,87 @@ async def remove_member(
     try:
         async with principal_session(request, principal) as s:
             await s.execute(text("select auth.remove_member(:u)"), {"u": user_id})
+            await audit.record(
+                s, "member.remove", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(user_id), ip=client_ip(request),
+            )  # fmt: skip
     except DBAPIError as exc:
         raise _mapped(exc) from exc
     return Response(status_code=204)
+
+
+team_router = APIRouter(prefix="/api/v1/team", tags=["team"])
+
+
+@team_router.get("/invitations")
+async def list_invitations(
+    request: Request, principal: Principal = Depends(require_role(Role.ADMIN))
+) -> list[dict[str, Any]]:
+    async with principal_session(request, principal) as s:
+        rows = await s.execute(
+            text(
+                "select id, email, role, created_at, expires_at from invitations "
+                "where accepted_at is null and revoked_at is null and expires_at > now() "
+                "order by created_at desc"
+            )
+        )
+        return [
+            {
+                "id": str(r.id),
+                "email": str(r.email),
+                "role": r.role,
+                "created_at": r.created_at.isoformat(),
+                "expires_at": r.expires_at.isoformat(),
+            }
+            for r in rows
+        ]
+
+
+@team_router.delete("/invitations/{invitation_id}", status_code=204)
+async def revoke_invitation(
+    invitation_id: UUID, request: Request, principal: Principal = Depends(require_role(Role.ADMIN))
+) -> Response:
+    async with principal_session(request, principal) as s:
+        hit = (
+            await s.execute(
+                text(
+                    "update invitations set revoked_at = now() where id = :i "
+                    "and accepted_at is null and revoked_at is null returning id"
+                ),
+                {"i": invitation_id},
+            )
+        ).first()
+        if hit is not None:
+            await audit.record(
+                s, "member.uninvite", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(invitation_id), ip=client_ip(request),
+            )  # fmt: skip
+    if hit is None:
+        raise ApiError(404, "not_found", "No pending invitation with that id.")
+    return Response(status_code=204)
+
+
+@team_router.get("/audit")
+async def audit_log(
+    request: Request, principal: Principal = Depends(require_role(Role.ADMIN))
+) -> list[dict[str, Any]]:
+    """The team's last 200 audit events (RLS: admins of this team only)."""
+    async with principal_session(request, principal) as s:
+        rows = await s.execute(
+            text(
+                "select e.action, e.target, e.ip, e.detail, e.at, u.email as actor "
+                "from audit_events e left join users u on u.id = e.actor_user_id "
+                "order by e.at desc, e.id desc limit 200"
+            )
+        )
+        return [
+            {
+                "action": r.action,
+                "actor": str(r.actor) if r.actor else None,
+                "target": r.target,
+                "ip": r.ip,
+                "detail": r.detail,
+                "at": r.at.isoformat(),
+            }
+            for r in rows
+        ]

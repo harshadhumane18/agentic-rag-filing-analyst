@@ -51,13 +51,16 @@ async def test_members_crud_with_last_admin_guard(m5: dict[str, Any]) -> None:
     ada, ann, grace = m5["ada"], m5["ann"], m5["grace"]
     assert await emails(ada) == {"ada@northwind.test": "admin", "ann@northwind.test": "analyst"}
     assert "ada@northwind.test" not in await emails(grace)  # another team
-    added = await ada.post(
+    invited = await ada.post(
         "/api/v1/team/members", json={"email": "bob@outside.test", "role": "analyst"}
     )
-    assert added.status_code == 201 and (await emails(ada))["bob@outside.test"] == "analyst"
-    assert (
-        await ada.post("/api/v1/team/members", json={"email": "nobody@x.test", "role": "analyst"})
-    ).status_code == 404
+    assert invited.status_code == 201 and "bob@outside.test" not in await emails(ada)
+    token = invited.json()["invite_url"].rsplit("/", 1)[-1]  # M10: bob joins by accepting
+    async with client_for(ada._transport.app) as bob_c:
+        accepted = await bob_c.post(
+            "/api/v1/auth/accept-invite", json={"token": token, "password": PW}
+        )
+    assert accepted.status_code == 200 and (await emails(ada))["bob@outside.test"] == "analyst"
     bob = next(
         m["user_id"]
         for m in (await ada.get("/api/v1/team/members")).json()

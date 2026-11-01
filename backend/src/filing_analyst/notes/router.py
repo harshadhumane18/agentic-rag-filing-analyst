@@ -12,7 +12,9 @@ from pydantic import BaseModel, Field
 from pypdf.errors import PyPdfError
 from sqlalchemy import text
 
+from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import Principal, get_principal, principal_session
 from filing_analyst.config import Settings
 from filing_analyst.jobs.queue import enqueue
@@ -180,6 +182,11 @@ async def delete_note(
         hit = (
             await s.execute(text("delete from notes where id = :i returning id"), {"i": note_id})
         ).first()
+        if hit is not None:
+            await audit.record(
+                s, "note.delete", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(note_id), ip=client_ip(request),
+            )  # fmt: skip
     if hit is None:
         raise ApiError(404, "not_found", "Note not found.")
     settings: Settings = request.app.state.settings

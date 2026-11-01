@@ -7,7 +7,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from filing_analyst import audit
 from filing_analyst.api.errors import ApiError
+from filing_analyst.audit import client_ip
 from filing_analyst.auth.principal import Principal, get_principal, principal_session
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
@@ -89,6 +91,11 @@ async def delete_conversation(
                 text("delete from conversations where id = :i returning id"), {"i": conversation_id}
             )
         ).first()
+        if gone is not None:
+            await audit.record(
+                s, "conversation.delete", tenant_id=principal.tenant_id, actor=principal.user_id,
+                target=str(conversation_id), ip=client_ip(request),
+            )  # fmt: skip
     if gone is None:
         raise ApiError(404, "not_found", "conversation not found")
     return Response(status_code=204)
