@@ -14,6 +14,18 @@ export const OUTCOMES: Record<string, { title: string; text: string }> = {
     text: "I only answer questions about US public companies' SEC filings, their financial figures and your team's notes.",
   },
   invalid_input: { title: "Question too long", text: "Please ask a question of up to 2,000 characters." },
+  time_budget_exhausted: {
+    title: "Took too long",
+    text: "This question took longer than the time limit, so I stopped rather than give an unverified answer. Try a narrower question.",
+  },
+  invalid_output: {
+    title: "Couldn't form an answer",
+    text: "The model's answer couldn't be read, even after a retry. Please ask again.",
+  },
+  truncated_output: {
+    title: "Couldn't form an answer",
+    text: "The model's answer was cut off, even after a retry. Please ask a narrower question.",
+  },
   not_in_corpus: {
     title: "Company not found",
     text: "I couldn't find that company among SEC registrants, so I can't answer.",

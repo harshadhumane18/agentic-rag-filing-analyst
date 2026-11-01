@@ -30,7 +30,7 @@ from filing_analyst.agent.state import (
     usage_of,
 )
 from filing_analyst.agent.tools.facts import Metric
-from filing_analyst.agent.tools.registry import ToolContext
+from filing_analyst.agent.tools.registry import ToolContext, ToolResult
 from filing_analyst.agent.verify import verify_answer
 from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, Claim, FactRefModel
 from filing_analyst.auth.principal import Principal
@@ -54,6 +54,12 @@ OUTCOME_MESSAGES = {
     "ingestion_started": "Ingestion has started. Ask again once it finishes and I'll answer "
     "from the new filings.",
     "ingestion_not_approved": "Adding that company wasn't approved, so I can't answer about it.",
+    "invalid_output": "The model's answer couldn't be read, even after a retry. Please ask "
+    "again.",
+    "truncated_output": "The model's answer was cut off, even after a retry. Please ask a "
+    "narrower question.",
+    "time_budget_exhausted": "This question took longer than the time limit, so I stopped "
+    "rather than give an unverified answer. Try a narrower question.",
     "memory_suggested": "I can remember that for you. Confirm below to save it; I only keep "
     "what you confirm, and you can delete it any time on the Memory page.",
 }
@@ -124,19 +130,54 @@ def _principal(config: RunnableConfig) -> Principal | None:
     return _cfg(config).get("principal")
 
 
+class TimeBudgetExhausted(Exception):
+    """The run's deadline passed: nothing more is called (M11 11.3)."""
+
+
+def _deadline(state: AgentState, deps: AgentDeps) -> float:
+    """Wall-clock deadline of the run (started_at survives a resume)."""
+    started = float((state.get("usage") or {}).get("started_at") or time.time())
+    return started + deps.budgets.max_seconds
+
+
+async def _within(deadline: float | None, call: Awaitable[Any]) -> Any:
+    """Await `call` with only the time left before `deadline`; LLM retries and fallbacks inside
+    it are cut off too, so a hung provider can't outlive the run's budget."""
+    if deadline is None:
+        return await call
+    remaining = deadline - time.time()
+    if remaining <= 0:
+        if asyncio.iscoroutine(call):
+            call.close()
+        raise TimeBudgetExhausted
+    try:
+        async with asyncio.timeout(remaining):
+            return await call
+    except TimeoutError as exc:
+        raise TimeBudgetExhausted from exc
+
+
 async def _chat(
-    deps: AgentDeps, config: RunnableConfig, req: ChatRequest, role: str = "reasoning"
+    deps: AgentDeps,
+    config: RunnableConfig,
+    req: ChatRequest,
+    role: str = "reasoning",
+    deadline: float | None = None,
 ) -> ChatResponse:
     principal = _principal(config)
-    return await deps.llm.chat(
-        req,
-        role=role,
-        # a question asked inside a team may carry private context
-        data_class=DataClass.PRIVATE if principal else DataClass.PUBLIC,
-        tenant_id=principal.tenant_id if principal else None,
-        request_id=_cfg(config).get("thread_id"),  # ties llm_calls accounting to the run
-        **deps.chat_kwargs,
+    resp: ChatResponse = await _within(
+        deadline,
+        deps.llm.chat(
+            req,
+            role=role,
+            # a question asked inside a team may carry private context
+            data_class=DataClass.PRIVATE if principal else DataClass.PUBLIC,
+            tenant_id=principal.tenant_id if principal else None,
+            request_id=_cfg(config).get("thread_id"),  # ties llm_calls accounting to the run
+            **deps.chat_kwargs,
+        ),
     )
+    return resp
 
 
 def _spent(state: AgentState, *responses: ChatResponse) -> dict[str, float]:
@@ -231,8 +272,11 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         history = render_turns(turns)
         question, update = state["question"], {}
         if history:
-            question, spent = await _rewrite(state, config, history)
-            update["usage"] = spent
+            try:
+                question, spent = await _rewrite(state, config, history)
+                update["usage"] = spent
+            except TimeBudgetExhausted:
+                pass  # out of time: plan from the question as asked
         principal = _principal(config)
         memories: list[str] = []
         if deps.memories is not None and principal is not None and not state.get("eval_mode"):
@@ -254,7 +298,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         state: AgentState, config: RunnableConfig, history: str
     ) -> tuple[str, dict[str, float]]:
         """The follow-up as a standalone question; the original if the rewrite is unusable."""
-        resp = await _chat(deps, config, rewrite_request(state["question"], history), role="fast")
+        resp = await _chat(
+            deps,
+            config,
+            rewrite_request(state["question"], history),
+            role="fast",
+            deadline=_deadline(state, deps),
+        )
         return parse_rewrite(resp.content, state["question"]), _spent(state, resp)
 
     async def plan(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -267,7 +317,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=400,
             reasoning_effort="low",
         )
-        out, resps, _ = await structured(lambda r: _chat(deps, config, r), req, PlanOut)
+        deadline = _deadline(state, deps)
+        try:
+            out, resps, _ = await structured(
+                lambda r: _chat(deps, config, r, deadline=deadline), req, PlanOut
+            )
+        except TimeBudgetExhausted:
+            return {"abstain_reason": "time_budget_exhausted"}
         steps = (out.steps if out else [])[:5] or ["Search the filings"]
         update: dict[str, Any] = {"plan": steps, "usage": _spent(state, *resps)}
         for name in (out.companies if out else [])[:4]:
@@ -298,7 +354,10 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=800,
             reasoning_effort="low",
         )
-        resp = await _chat(deps, config, req)
+        try:
+            resp = await _chat(deps, config, req, deadline=_deadline(state, deps))
+        except TimeBudgetExhausted:
+            return {"route": "answer"}  # answer with the evidence gathered so far
         msg = Message(role="assistant", content=resp.content, tool_calls=resp.tool_calls or None)
         return {
             "messages": [*state["messages"], msg.model_dump(mode="json")],
@@ -320,7 +379,12 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             else:
                 await _emit(config, "tool_call", name=c.name, args=c.arguments)
                 ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
-                result = await deps.registry.call(c.name, c.arguments, ctx)
+                try:
+                    result = await _within(
+                        _deadline(state, deps), deps.registry.call(c.name, c.arguments, ctx)
+                    )
+                except TimeBudgetExhausted:
+                    result = ToolResult(False, "", error="the time budget ran out")
                 new = [
                     Evidence(f"E{len(evidence) + i + 1}", e.ref, e.text, e.source_kind)
                     for i, e in enumerate(result.evidence)
@@ -378,7 +442,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=1_000,
             reasoning_effort="low",
         )
-        out, resps, failure = await structured(lambda r: _chat(deps, config, r), req, DraftOut)
+        deadline = _deadline(state, deps)
+        try:
+            out, resps, failure = await structured(
+                lambda r: _chat(deps, config, r, deadline=deadline), req, DraftOut
+            )
+        except TimeBudgetExhausted:
+            return {"abstain_reason": "time_budget_exhausted"}
         spent = _spent(state, *resps)
         if out is None:
             return {"abstain_reason": failure, "usage": spent}
