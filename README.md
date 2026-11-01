@@ -15,9 +15,9 @@ It is built and measured like a production system:
 
 | Problem | What the system does | Evidence |
 |---|---|---|
-| **LLMs make up numbers** | Exact XBRL fact lookups. Ratios run in a sandboxed calculator that refuses typed-in figures. Every claim is checked by number matching and NLI before it reaches the user; unsupported claims are removed. | Faithfulness **0.95** for the agent vs 0.72 for naive RAG; numeric accuracy **0.32** vs 0.02 (local 7B model, n = 143) |
+| **LLMs make up numbers** | Exact XBRL fact lookups. Ratios run in a sandboxed calculator that refuses typed-in figures. Every claim is checked before it reaches the user: its figures must match a cited fact, calculation or passage in metric, year, unit, scale and direction, and text must be entailed (calibrated NLI). Unsupported claims are removed. | Faithfulness **0.91** for the agent vs 0.62 for naive RAG; numeric accuracy **0.26** vs 0.01, graded on the answer's final value (local 7B model, n = 143) |
 | **Fiscal years don't line up** | Filing periods are normalised per company (FY ≠ calendar year), and facts are versioned by the filing that reported them. | [ADR-0005](docs/adr/0005-filing-parsing-and-fiscal-normalization.md), property tests |
-| **Retrieval over 30 companies × 3 years** | Section- and table-aware chunks with company, year and section filters. Each stage was benchmarked before it became a default. | Filters **double** hit@10 (0.14 → 0.29) at no latency cost ([benchmark](docs/reports/eval/2026-10-27-retrieval-benchmark.md)) |
+| **Retrieval over 30 companies × 3 years** | Section- and table-aware chunks with company, year and section filters. Each stage was benchmarked before it became a default. | Filters **double** hit@10 (0.14 → 0.30) at no latency cost ([benchmark](docs/reports/eval/2026-11-01-retrieval-benchmark.md)) |
 | **Private notes from several teams** | RLS on every tenant table (ENABLE + FORCE); least-privilege DB roles; private data is routed only to LLM providers that don't train on it. | **28 adversarial leak probes, 0 leaks**, with positive controls ([security report](docs/reports/security.md)) |
 | **Prompt injection** | Measured input guards. Retrieved text and memories are escaped inside untrusted-data wrappers. A tool allowlist; side-effect tools need human approval. | 100% in-sample block rate, 0/182 false positives; 98% blocked on a public held-out set |
 | **Long agent runs crash** | LangGraph checkpoints in Postgres after every step; interrupted runs resume. | Kill-and-resume test |
@@ -28,34 +28,46 @@ It is built and measured like a production system:
 
 ### Answer quality: naive → hybrid retrieval → agent
 
-Full tier: 143 golden questions (lookups, calculations, comparisons, narrative, team notes, unanswerable). Every column uses the same answer model: a **local 7B model** (`qwen2.5:7b-instruct` on a laptop GPU). These are development baselines that compare *architectures*, not a claim about the best possible accuracy. Grading is code first, LLM judge second ([ADR-0006](docs/adr/0006-evaluation-design.md)). The judge agrees with a second judge 96% of the time (κ 0.90).
+Full tier: 143 golden questions (lookups, calculations, comparisons, narrative, team notes, unanswerable). Every column uses the same answer model: a **local 7B model** (`qwen2.5:7b-instruct` on a laptop GPU). These are development baselines that compare *architectures*, not a claim about the best possible accuracy.
+
+Grading is code first, LLM judge second ([ADR-0006](docs/adr/0006-evaluation-design.md)):
+- A numeric answer is graded on the claim it marks as its final value, never on any figure in its prose.
+- A comparison must also name the right company.
+- Errors count as wrong.
+
+On this run the judge matched exact numeric truth on all 24 questions where it can be checked, and agreed with a second judge on 6 of 6 sampled questions. That second sample is small: M12 calibrates the judge on human labels.
 
 | | Naive | Hybrid (M3) | **Agent (M4)** |
 |---|---|---|---|
-| Correct | 0.27 [0.21, 0.35] | 0.34 [0.26, 0.42] | **0.42 [0.34, 0.50]** |
-| Numeric accuracy | 0.02 [0.01, 0.08] | 0.09 [0.04, 0.17] | **0.32 [0.23, 0.42]** |
-| Faithfulness | 0.72 [0.60, 0.82] | 0.57 [0.44, 0.69] | **0.95 [0.86, 0.98]** |
+| Correct | 0.24 [0.18, 0.32] | 0.30 [0.23, 0.38] | **0.36 [0.28, 0.44]** |
+| Numeric accuracy | 0.01 [0.00, 0.07] | 0.10 [0.05, 0.18] | **0.26 [0.17, 0.36]** |
+| Faithfulness | 0.62 [0.49, 0.73] | 0.72 [0.60, 0.82] | **0.91 [0.81, 0.96]** |
+| Accuracy when answered | 0.24 | 0.39 | **0.53** |
+| Coverage (answered, of answerable) | 0.43 | 0.53 | 0.42 |
 | Cross-team leaks | 0 | 0 | 0 |
 
+These numbers replace the 2026-10-27 ones (correct 0.42, numeric 0.32, faithfulness 0.95 for the agent). The M9 grader is stricter, and the verifier checks meaning, not just digits. What moved and why is in the [eval changelog](docs/reports/eval/CHANGELOG.md); per type, see [agent vs baselines](docs/reports/eval/2026-11-01-agent-vs-baselines.md).
+
 **Where it fails, and why** ([failure analysis](docs/reports/eval/failure-analysis.md)):
-- **45% of failures:** the verifier removed every drafted claim. The 7B model often approximates a ratio instead of fetching each input and computing it, so the agent abstains rather than show an unverified number.
-- **The next biggest groups:** quoting a nearby figure instead of the asked ratio, and retrieval misses.
+- **38% of failures:** the verifier removed every drafted claim. The 7B model often writes the wrong formula or approximates a ratio instead of calculating it, so the agent abstains rather than show an unverified number.
+- **27%:** the model declined because the evidence was insufficient. These are mostly retrieval misses (gold evidence retrieved in 1 of 22).
+- **10%: partial answers.** It verified the inputs of a comparison or ratio but not the computed value, so the user sees "Partial answer" and the grader scores it wrong.
 - **Two "failures" are golden-set errors.** Those FY2026 "future" questions are now answerable, and the agent answered them correctly from verified facts.
 
 > **Pending:** a run with the production model (gpt-oss-120b on Groq's free tier). It is limited by the daily token quota, and its results will be added here as a separate column.
 
 ### Retrieval benchmark (M3)
 
-v1 golden set, n = 112 questions with gold evidence, k = 10, CPU. Defaults were chosen by a rule fixed before measuring ([ADR-0008](docs/adr/0008-retrieval-stages.md)).
+v1 golden set, n = 108 questions with locatable gold evidence (a comparison needs every company's evidence), k = 10, CPU, idle laptop. Defaults were chosen by a rule fixed before measuring ([ADR-0008](docs/adr/0008-retrieval-stages.md)). Re-measured with the M9 gold locator ([2026-11-01](docs/reports/eval/2026-11-01-retrieval-benchmark.md)). It moved every row by at most 0.04.
 
 | Stage | hit@10 [95% CI] | p95 latency | Default |
 |---|---|---:|:-:|
-| Vector search only | 0.14 [0.09, 0.22] | 49 ms | |
-| + company/year/section filters | **0.29** [0.22, 0.38] | 39 ms | ✅ |
-| + keyword search (RRF) | 0.29 [0.22, 0.38] | 337 ms | |
-| + MiniLM reranker | 0.31 [0.23, 0.40] | 1.2 s | |
-| + bge-reranker-base | 0.38 [0.30, 0.48] | 6.8 s | (too slow on CPU) |
-| + query rewriting (rules / LLM) | 0.30 [0.23, 0.39] | 1.3 s / 5.5 s | |
+| Vector search only | 0.14 [0.09, 0.22] | 59 ms | |
+| + company/year/section filters | **0.30** [0.22, 0.39] | 49 ms | ✅ |
+| + keyword search (RRF) | 0.30 [0.22, 0.39] | 317 ms | |
+| + MiniLM reranker | 0.27 [0.19, 0.36] | 1.6 s | |
+| + bge-reranker-base | 0.37 [0.29, 0.46] | 7.7 s | (too slow on CPU) |
+| + query rewriting (rules / LLM) | 0.26 / 0.28 | 1.4 s / 3.0 s | |
 
 ### Security (M6–M7)
 
@@ -155,9 +167,11 @@ API docs: <http://localhost:8000/docs>
 ## Reports and decisions
 
 - **Reports:**
-  - [retrieval benchmark](docs/reports/eval/2026-10-27-retrieval-benchmark.md)
-  - [full agent eval](docs/reports/eval/2026-10-27-full-agent.md)
-  - [agent vs baselines](docs/reports/eval/2026-10-27-agent-vs-baselines.md)
+  - [eval changelog](docs/reports/eval/CHANGELOG.md) (what moved between re-baselines, and why)
+  - [retrieval benchmark](docs/reports/eval/2026-11-01-retrieval-benchmark.md)
+  - [full agent eval](docs/reports/eval/2026-11-01-full-agent.md)
+  - [agent vs baselines](docs/reports/eval/2026-11-01-agent-vs-baselines.md)
+  - [NLI threshold calibration](docs/reports/eval/nli-calibration.md)
   - [failure analysis](docs/reports/eval/failure-analysis.md)
   - [follow-ups](docs/reports/eval/followups.md)
   - [security](docs/reports/security.md)
@@ -186,8 +200,8 @@ API docs: <http://localhost:8000/docs>
 
 ## Limitations
 
-- **The accuracy numbers come from a local 7B model.** Calculations (0.07 correct) and multi-company comparisons are weak at that size. The production-model run is pending, quota-bound.
-- **The golden set is generated, then frozen.** XBRL templates, LLM-drafted narrative questions filtered by quote checks, and unanswerables. Two of its "future period" questions have since become answerable (see the failure analysis). Human review so far is an owner spot check on the Review page, not a large human-labelled set.
+- **The accuracy numbers come from a local 7B model.** Calculations (0.11 correct) and multi-company comparisons (0.12) are weak at that size. The production-model run is pending, quota-bound.
+- **The golden set is generated, then frozen.** XBRL templates, LLM-drafted narrative questions filtered by quote checks, and unanswerables. Two of its "future period" questions have since become answerable (see the failure analysis). There is no human-labelled set yet. The Review page is built for an owner spot check of 20 answers, which hasn't been done yet. The NLI calibration labels are by construction, not human ([ADR-0010](docs/adr/0010-nli-claim-verification.md)).
 - **The guards are patterns.** Out-of-domain injections are caught mostly by the scope guard, so the real boundary is RLS plus untrusted-data escaping, not the classifier ([ADR-0014](docs/adr/0014-deterministic-measured-guardrails.md)).
 - **The corpus is 32 US companies, FY2022–FY2024** (plus later filings ingested on request). Answers are only as current as the ingested filings, and there is no web search ([ADR-0011](docs/adr/0011-no-web-search.md)).
 - **Free-tier rate limits shape everything.** Batch evals pace themselves and can take hours. Interactive use is fine.

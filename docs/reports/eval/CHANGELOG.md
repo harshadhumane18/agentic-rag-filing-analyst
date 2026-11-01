@@ -1,0 +1,54 @@
+# Eval changelog
+
+Every published number, what it moved to, and why. Grader changes and system changes are listed separately, so a reader can tell "measured differently" from "works differently".
+
+## 2026-11-01: M9 re-baseline (correctness of answers and of measurement)
+
+Same golden set (v1, 143 questions), same answer model (`qwen2.5:7b-instruct`, local GPU) and same judges as 2026-10-27. Branch `m9-correctness`.
+
+### Headline numbers
+
+| Pipeline | Metric | 2026-10-27 | 2026-11-01 |
+|---|---|---|---|
+| Agent | Correct | 0.42 [0.34, 0.50] | **0.36 [0.28, 0.44]** |
+| Agent | Numeric accuracy | 0.32 [0.23, 0.42] | **0.26 [0.17, 0.36]** |
+| Agent | Faithfulness | 0.95 [0.86, 0.98] | **0.91 [0.81, 0.96]** |
+| Agent | Comparisons correct | 0.33 | **0.12** |
+| Hybrid | Correct | 0.34 | 0.30 |
+| Hybrid | Faithfulness | 0.57 | 0.72 |
+| Naive | Correct | 0.27 | 0.24 |
+| Naive | Faithfulness | 0.72 | 0.62 |
+| Retrieval | hit@10, filters (default) | 0.29 (n=112) | 0.30 (n=108) |
+| Retrieval | hit@10, vector only | 0.14 | 0.14 |
+| Follow-ups | Rewrite accuracy | 15/16 | 15/16 |
+| NLI | Threshold | 0.5 (default) | **0.6 (calibrated)** |
+
+New metrics: coverage (answered, of answerable), accuracy when answered, evidence recall@10, run errors, unscorable-retrieval list, and cost at list prices. Latency now excludes cache hits.
+
+### Grader changes (measured differently)
+
+1. **Numbers are graded on the answer's final claim only** (`e6b92fd`). Before, any figure anywhere in the prose could match, so an answer that listed inputs or a nearby figure could pass. This is the main reason agent numeric accuracy fell 0.32 → 0.26.
+2. **Comparisons must name the right company** ("which had higher…"). Agent comparisons fell 0.33 → 0.12. Together with change 1 (graded on the final value), this is the stricter test. The v1 answers have no marked final value or leader, so they can't be re-graded to split the drop between grader and system exactly.
+3. **Errors count as wrong and unanswered, never as refusals** (`e6b92fd`, `18a813e`).
+4. **Gold evidence matching is rounding-aware** (`1f6efc2`). EPS 6.08 used to "match" tables of contents and a $0.00001 par value. A comparison needs every company's evidence, and is *unscorable* (n 112 → 108) when one side's evidence can't be located (`18a813e`). Effect on hit@10: at most 0.04 per row. The inflation was real but rare in this set.
+5. **The config hash includes a corpus fingerprint** (`f78598b`): re-ingestion can't be resumed into an old run.
+
+### System changes (works differently)
+
+1. **Numeric verification checks meaning, not just digits** (`445fc33`, `fe990ee`, `18a813e`). Metric, fiscal year, unit, table scale and direction must agree with the cited fact, calculation or passage. Form and period tokens ("10-K", "Q3") and dates are no longer read as claimed figures. The faithfulness change (0.95 → 0.91) is well inside both intervals, so it is not a measurable change.
+2. **NLI** runs off the event loop, rejects contradictions, checks numeric claims with masked numbers, and uses a calibrated threshold of 0.6 (`555b464`, `4eb8195`, ADR-0010).
+3. **The calculator accepts only figures that appear in the passage as written** (`845856c`, `18a813e`).
+4. **LLM outputs are schema-constrained** with one repair and one truncation retry (`d486908`). The schema now asks for claims *before* the abstain decision (`d6d805a`). The first re-baseline run had it the other way round, and the local model abstained on evidence it had (47 vs 14 such abstentions); that run is superseded.
+5. **"Partial answer"** when a computation was asked for but only its inputs were verified (`db6904c`): 10 agent answers.
+6. **The baselines' answers are their claims only** (`d486908`). Naive and hybrid used to return free prose alongside the claims; now the answer text is the joined claim texts, so all three pipelines are graded on the same thing. This moves the baselines' judged faithfulness in both directions (hybrid 0.57 → 0.72, naive 0.72 → 0.62) and makes them comparable with the agent.
+
+### Runs
+
+| Run | Id |
+|---|---|
+| Agent, full | `dc4b4d80-256f-429e-85f6-12b297bec314` |
+| Hybrid, full | `6a9dd223-f02f-430c-9a8d-060ba784a8c0` |
+| Naive, full | `ec77a48d-5dfa-4d0b-bd72-146b1ba563b6` |
+| Retrieval benchmark | [2026-11-01-retrieval-benchmark.md](2026-11-01-retrieval-benchmark.md) |
+| NLI calibration | [nli-calibration.md](nli-calibration.md) |
+| Superseded (abstain-first schema) | agent `dd6391bf`, hybrid `e847ff00`, naive `7f490ae8` |

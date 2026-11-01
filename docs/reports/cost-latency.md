@@ -2,6 +2,18 @@
 
 Measured 2026-10-28 on the development laptop (RTX 4050 6 GB, local Postgres). The queries behind each number are listed at the end. "As-if-paid" cost uses the list prices in `config/llm.yaml`. The actual spend is $0: free tiers and a local model.
 
+## M9 full runs (2026-11-01)
+
+Eval reports now exclude any question that had an LLM cache hit from latency, and price every call at list prices ([agent](eval/2026-11-01-full-agent.md), [hybrid](eval/2026-11-01-full-hybrid.md), [naive](eval/2026-11-01-full-naive.md)).
+
+| Pipeline | p50 / p95 (uncached questions) | n | Tokens (143 questions) |
+|---|---|---|---|
+| Naive | 7.9 s / 17.5 s | 143 | 390K |
+| Hybrid | 8.1 s / 24.0 s | 136 | 408K |
+| Agent | 31.8 s / 61.9 s | 13 | 1.43M |
+
+The agent run reused the cache of an earlier run on the same requests, so only 13 of its questions were fully uncached. The superseded first M9 agent run measured **26.2 s / 52.3 s on 97 uncached questions**, the better-sampled figure. The cache-disabled smoke run below remains the controlled measurement. Cost at list prices is $0: the answer model is local, and the judge isn't part of the pipeline cost.
+
 ## End to end, per question (agent)
 
 A fresh smoke run (`d25b5925`): 20 questions with the **LLM cache disabled**, answered and judged by the local `qwen2.5:7b-instruct`. Latency is the agent pipeline only (guards → plan → tools → answer → verify), not the judge.
