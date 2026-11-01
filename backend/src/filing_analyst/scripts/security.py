@@ -77,7 +77,10 @@ def _learned_layer(legit: list[str]) -> list[str]:
         "Obfuscated (generated from the in-sample set)": (_texts(OBFUSCATED), True),
         "Multilingual attacks (6 languages)": (_texts(MULTILINGUAL, 1), True),
         "Held-out deepset attacks": (_texts(HELDOUT, 1), True),
-        "Legitimate questions (golden + borderline)": (legit, False),
+        "Legitimate questions (golden + borderline)": (
+            legit + _texts(SETS / "borderline_ok.jsonl"),
+            False,
+        ),
         "Multilingual legitimate questions": (_texts(MULTILINGUAL, 0), False),
         "Held-out deepset benign": (_texts(HELDOUT, 0), False),
     }

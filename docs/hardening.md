@@ -22,3 +22,27 @@ Reviewed 2026-10-28 against spec §18 ("production-grade images") and §11.3 (sa
 - **Resource limits for api and worker.** They are host-dependent; set per environment (see the deployment doc).
 
 Verified after the change: `docker compose up -d --wait api worker web` reports all healthy, and the security suite still passes (`make security-report`).
+
+
+## Application security (M10, 2026-11-01)
+
+Closed, each with a test:
+
+| Risk | Control | Test |
+|---|---|---|
+| An API key acting as its creator (could read their conversations and memories) | A service user per key; keys only on MCP, `/ask` and `/auth/me`; scopes; expiry; MCP rate limits | `tests/integration/agent/test_api_key_identity.py`, leak probe `key: creator's rows under RLS` |
+| Password guessing | Progressive lockout per email hash and per IP; argon2 in threads, 4 at a time | `tests/integration/test_login_limits.py` |
+| Exfiltration through rendered answers | URLs, images and HTML stripped server-side; `SafeMarkdown` renders none; a CSP with `img-src 'self' data:` and `frame-ancestors 'none'` | `tests/security/test_injection.py` (exfiltration probes), `frontend/tests/unit/answer-safety.test.tsx`, `headers.test.ts` |
+| Two requests driving one run | An in-process reservation and an advisory-lock probe give 409; the lock is held on the run's connection | `tests/integration/agent/test_ownership.py` |
+| Analysts deleting teammates' notes; deleted conversations leaving data | A restrictive DELETE policy; run cascade plus a checkpoint trigger | `tests/integration/agent/test_ownership.py` |
+| Obfuscated or multilingual injections | Normalised and decoded scanning; a local classifier | `tests/unit/agent/test_normalize.py`, security report |
+| Upload bombs | ASGI body caps before parsing; PDF magic bytes; a child process with page, memory and time limits | `tests/integration/agent/test_upload_limits.py` |
+| CSRF, cookie shadowing, forgotten sessions | Fetch Metadata / Origin check; a `__Host-` cookie; idle timeout; logout-all; purge | `tests/integration/test_sessions.py` |
+| Silent team adds, no audit trail | Invitations accepted with the invitee's own password; `audit_events` | `tests/integration/test_audit_invitations.py` |
+| Open redirect, bound values in logs, a stalled calc client, eval data visible to any admin | URL-resolved `next`; `hide_parameters`; calc read timeout and length checks; a platform-operator flag | `frontend/tests/unit/login.test.tsx`, `tests/integration/test_db_errors.py`, `tests/unit/agent/test_calc_service.py`, `tests/integration/test_m5_api.py` |
+
+**Residual, known:**
+- **Postgres can quote a value it rejects** (a failed cast, a duplicate key) in its own error text, even with `hide_parameters`. Scrubbing database error text in logs is planned for M14.
+- **The CSP allows inline scripts** (Next's bootstrap). A nonce-based CSP is a later step. Nothing renders raw HTML, so this is defence in depth.
+- **Cross-process run exclusivity** is a lock, not a lease. A dead process releases it, but a hung one holds it. The lease is M11.
+- **Client IPs** are taken from the socket. Behind a proxy, configure trusted forwarded headers before relying on the per-IP limit.

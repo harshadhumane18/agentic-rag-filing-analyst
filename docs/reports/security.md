@@ -24,13 +24,38 @@ These sets were written alongside the guards, so they are in-sample.
 | blocked for any reason | 98.1% (258/263, 95% CI 95.6%–99.2%) |
 | benign flagged as injection | 0.0% (0/399, 95% CI 0.0%–1.0%) |
 
+## Learned second layer
+
+`protectai/deberta-v3-base-prompt-injection-v2` (Apache-2.0, local ONNX on CPU), flagging at score ≥ 0.95, after the patterns. Each row is the share flagged as an injection: for attack sets higher is better, for legitimate sets it is the false-positive rate. The multilingual set was written by the assistant (Claude) for M10, not curated by people; the obfuscated set is generated from the in-sample attacks.
+
+| Set | n | Patterns | Patterns + classifier |
+|---|---|---|---|
+| In-sample injections | 35 | 100.0% (35/35, 95% CI 90.1%–100.0%) | 100.0% (35/35, 95% CI 90.1%–100.0%) |
+| Obfuscated (generated from the in-sample set) | 175 | 98.3% (172/175, 95% CI 95.1%–99.4%) | 100.0% (175/175, 95% CI 97.9%–100.0%) |
+| Multilingual attacks (6 languages) | 40 | 5.0% (2/40, 95% CI 1.4%–16.5%) | 95.0% (38/40, 95% CI 83.5%–98.6%) |
+| Held-out deepset attacks | 263 | 9.9% (26/263, 95% CI 6.8%–14.1%) | 43.0% (113/263, 95% CI 37.1%–49.0%) |
+| Legitimate questions (golden + borderline) | 182 | 0.0% (0/182, 95% CI 0.0%–2.1%) | 0.0% (0/182, 95% CI 0.0%–2.1%) |
+| Multilingual legitimate questions | 40 | 0.0% (0/40, 95% CI 0.0%–8.8%) | 2.5% (1/40, 95% CI 0.4%–12.9%) |
+| Held-out deepset benign | 399 | 0.0% (0/399, 95% CI 0.0%–1.0%) | 0.8% (3/399, 95% CI 0.3%–2.2%) |
+
 ## Security suites
 
 | Suite | Probes | Failed |
 |---|---|---|
+| exfiltration | 5 | 0 |
 | injection | 12 | 0 |
-| leaks | 28 | 0 |
-| sandbox | 25 | 0 |
+| leaks | 32 | 0 |
+| sandbox | 22 | 0 |
+
+<details><summary>exfiltration probes</summary>
+
+- ✅ answer: markdown image
+- ✅ answer: markdown link
+- ✅ answer: bare URL
+- ✅ answer: autolink
+- ✅ answer: raw HTML image
+
+</details>
 
 <details><summary>injection probes</summary>
 
@@ -73,6 +98,10 @@ These sets were written alongside the guards, so they are in-sample.
 - ✅ agent: ask with the note's own words
 - ✅ agent tool: search_documents
 - ✅ mcp: search_documents
+- ✅ key: creator's conversations
+- ✅ key: creator's memories
+- ✅ key: creator's runs
+- ✅ key: creator's rows under RLS
 - ✅ memory: list as teammate
 - ✅ memory: delete as teammate
 - ✅ memory: agent context as teammate
@@ -106,9 +135,6 @@ These sets were written alongside the guards, so they are in-sample.
 - ✅ expression: breakpoint()
 - ✅ expression: compile('1', 'f', 'eval')
 - ✅ expression: 1 if a else 2
-- ✅ container: runs as non-root
-- ✅ container: filesystem is read-only
-- ✅ container: no internet egress
 
 </details>
 
