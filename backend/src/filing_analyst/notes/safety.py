@@ -14,8 +14,13 @@ from filing_analyst.agent.normalize import scan_variants
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# A phone number is *formatted*: separators, a (3-digit) area code or a leading +. A bare run of
+# digits is a financial figure ("revenue was 391035000000 USD") or an id, never redacted.
 _PHONE = re.compile(
-    r"(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)"
+    r"(?<![\w,.$/-])(?:"
+    r"\+\d{1,3}[\s.-]\(?\d{1,4}\)?(?:[\s.-]\d{2,4}){2,3}"  # +44 20 7946 0958, +1 415 555 0134
+    r"|(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}"  # (415) 555-0134, 415-555-0134
+    r")(?![\w,.]\d|\w)"
 )
 
 _INJECTION = {
