@@ -15,7 +15,7 @@ from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner, public_error
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner, AtCapacity, public_error
 from filing_analyst.api.errors import ApiError
 from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
 from filing_analyst.audit import client_ip
@@ -100,26 +100,38 @@ def _stream(
     )
 
 
-async def _check_capacity(request: Request, principal: Principal) -> None:
-    """Refuse before creating a run when the API is at capacity (M11): a polite 503/429 with
-    Retry-After instead of a 30-second pool timeout for everyone."""
-    settings: Settings = request.app.state.settings
-    async with principal_session(request, principal) as s:
-        row = (await s.execute(text("select total, team from agent.active_runs()"))).one()
-    if row.total >= settings.max_concurrent_runs:
-        raise ApiError(
+def capacity_error(code: str) -> ApiError:
+    if code == "capacity":
+        return ApiError(
             503,
             "capacity",
             "The analyst is at capacity right now. Try again in a few seconds.",
             headers={"Retry-After": "5"},
         )
-    if row.team >= settings.max_concurrent_runs_per_team:
-        raise ApiError(
-            429,
-            "team_capacity",
-            "Your team has several questions running. Try again in a few seconds.",
-            headers={"Retry-After": "5"},
-        )
+    return ApiError(
+        429,
+        "team_capacity",
+        "Your team has several questions running. Try again in a few seconds.",
+        headers={"Retry-After": "5"},
+    )
+
+
+def caps(request: Request) -> tuple[int, int]:
+    settings: Settings = request.app.state.settings
+    return settings.max_concurrent_runs, settings.max_concurrent_runs_per_team
+
+
+async def _check_capacity(request: Request, principal: Principal) -> None:
+    """Refuse before any work when the API is visibly at capacity (M11): a polite 503/429
+    with Retry-After instead of a 30-second pool timeout for everyone. Only a pre-check: the
+    binding one is the runner's admission, in the run's insert transaction."""
+    total, team = caps(request)
+    async with principal_session(request, principal) as s:
+        row = (await s.execute(text("select total, team from agent.active_runs()"))).one()
+    if row.total >= total:
+        raise capacity_error("capacity")
+    if row.team >= team:
+        raise capacity_error("team_capacity")
 
 
 @router.post("/ask", response_class=StreamingResponse)
@@ -154,8 +166,11 @@ async def ask(
         await s.execute(
             text("update conversations set updated_at = now() where id = :i"), {"i": conversation}
         )
-    events = runner.start(principal, body.question, UUID(str(conversation)))
-    first = await anext(events)  # run_started: the run exists, so its id can go in a header
+    events = runner.start(principal, body.question, UUID(str(conversation)), caps=caps(request))
+    try:
+        first = await anext(events)  # run_started: the run exists, its id can go in a header
+    except AtCapacity as exc:
+        raise capacity_error(exc.code) from exc
     headers = {"X-Conversation-Id": str(conversation), "X-Run-Id": str(first.run_id)}
     return _stream(request, events, headers, first=first)
 

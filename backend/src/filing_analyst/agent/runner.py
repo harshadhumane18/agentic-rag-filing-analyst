@@ -88,6 +88,14 @@ def default_owner_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
 
+class AtCapacity(Exception):
+    """Admission refused: 'capacity' (every team) or 'team_capacity' (the caller's team)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class RunBusy(Exception):
     """The run is already being driven (by this process or another): one driver per run."""
 
@@ -252,12 +260,21 @@ class AgentRunner:
         question: str,
         conversation_id: UUID | None = None,
         eval_mode: bool = False,
+        caps: tuple[int, int] | None = None,
     ) -> AsyncIterator[Any]:
+        """`caps` (total, per team): admission is checked in the run's own insert transaction,
+        one at a time, so a burst can't overshoot them (AtCapacity)."""
         history = []
         if conversation_id is not None:  # before the transaction: it may call the LLM
             ctx = ConversationContext(self._deps.llm, self._deps.context_budget_tokens)
             history = await ctx.history(self._sm, p, conversation_id)
         async with self._session(p) as s:
+            if caps is not None:
+                verdict = await s.scalar(
+                    text("select agent.admit_run(:n, :t)"), {"n": caps[0], "t": caps[1]}
+                )
+                if verdict is not None:
+                    raise AtCapacity(verdict)
             run_id = UUID(
                 str(
                     await s.scalar(

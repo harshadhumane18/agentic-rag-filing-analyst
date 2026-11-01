@@ -118,18 +118,23 @@ def build_mcp(app: FastAPI) -> MCPServer:
         )
         if wait:
             return f"error: rate limited, try again in {wait} seconds"
-        from filing_analyst.agent.router import _check_capacity  # same caps as /ask
+        from filing_analyst.agent.router import _check_capacity, caps  # same caps as /ask
+        from filing_analyst.agent.runner import AtCapacity
         from filing_analyst.api.errors import ApiError
 
+        req = Request({"type": "http", "app": app, "headers": []})
         try:
-            await _check_capacity(
-                Request({"type": "http", "app": app, "headers": []}), _principal()
-            )
+            await _check_capacity(req, _principal())
         except ApiError as exc:
             return f"error: {exc.code}, try again in a few seconds"
         answer: dict[str, Any] | None = None
         # eval_mode: side effects (ingestion) are never triggered from an MCP client
-        async for ev in runner.start(_principal(), question, eval_mode=True):
+        events = runner.start(_principal(), question, eval_mode=True, caps=caps(req))
+        try:
+            await anext(events)  # run_started: admitted
+        except AtCapacity as exc:
+            return f"error: {exc.code}, try again in a few seconds"
+        async for ev in events:
             if ev.type == "answer":
                 answer = ev.answer.model_dump(mode="json")
             elif ev.type == "abstain":

@@ -1,11 +1,13 @@
 """Capacity control (roadmap M11 11.2): over the concurrent-run caps, /ask refuses politely with
 Retry-After instead of queueing callers into 30-second pool timeouts."""
 
+import asyncio
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import text
 
-from tests.integration.agent.test_api import ask, clients  # noqa: F401 - fixture
+from tests.integration.agent.test_api import Scripted, ask, clients  # noqa: F401 - fixture
 
 
 async def busy_run(owner: Any, team: str) -> Any:
@@ -58,3 +60,22 @@ async def test_expired_leases_dont_count(clients: dict[str, Any]) -> None:  # no
         )
     r, _ = await ask(clients["ada"], "What was Apple's revenue in fiscal 2024?")
     assert r.status_code == 200
+
+
+async def test_a_burst_cannot_overshoot_the_cap(clients: dict[str, Any]) -> None:  # noqa: F811
+    """Found by the load test: the pre-check and the insert raced; admission is atomic now."""
+
+    class Slow(Scripted):
+        async def chat(self, req: Any, **kw: Any) -> Any:
+            await asyncio.sleep(0.5)
+            return await super().chat(req, **kw)
+
+    app = clients["ada"]._transport.app
+    app.state.settings = app.state.settings.model_copy(update={"max_concurrent_runs_per_team": 2})
+    runner = app.state.agent_runner
+    runner._deps = replace(runner._deps, llm=Slow())
+    rs = await asyncio.gather(
+        *(ask(clients["ada"], "What was Apple's revenue in fiscal 2024?") for _ in range(6))
+    )
+    codes = sorted(r.status_code for r, _ in rs)
+    assert codes == [200, 200, 429, 429, 429, 429]
