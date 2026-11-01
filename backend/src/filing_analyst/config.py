@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     # textual-claim entailment cut-off, calibrated by `make eval-nli` (ADR-0010): 0.627 on the
     # dev split; every value from 0.50 to 0.627 classifies the set identically, 0.6 sits inside
     nli_threshold: float = Field(default=0.6, gt=0, lt=1)
+    # second-layer prompt-injection classifier (local ONNX, ~740 MB; ADR-0014)
+    injection_model_enabled: bool = True
+    injection_model_repo: str = "protectai/deberta-v3-base-prompt-injection-v2"
+    injection_threshold: float = Field(default=0.95, gt=0, lt=1)
     retrieval_config_path: Path = Path("config/retrieval.yaml")
     # Questions per minute (spec 11.1): each runs an agent, so this is the expensive endpoint
     rate_ask_per_user_per_min: int = Field(default=10, ge=1)

@@ -15,6 +15,7 @@ from filing_analyst.xbrl.facts import FinancialFacts
 
 if TYPE_CHECKING:
     from filing_analyst.agent.coverage import Coverage
+    from filing_analyst.agent.injection_model import InjectionClassifier
     from filing_analyst.agent.tools.registry import Registry
     from filing_analyst.memory.store import MemoryStore
 
@@ -35,3 +36,6 @@ class AgentDeps:
     memories: "MemoryStore | None" = None  # long-term memory (None: disabled)
     context_budget_tokens: int = 1_500  # conversation turns kept verbatim (spec 10)
     nli_threshold: float = 0.5  # textual-claim entailment cut-off (calibrated, ADR-0010)
+    # second-layer injection classifier (ADR-0014); None: patterns only
+    injection_classifier: "InjectionClassifier | None" = None
+    injection_threshold: float = 0.95

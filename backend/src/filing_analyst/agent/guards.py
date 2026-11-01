@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from filing_analyst.agent.normalize import scan_variants
 from filing_analyst.corpus.manifest import Company
 from filing_analyst.evals.metrics import wilson
 from filing_analyst.notes.safety import InjectionScanner, PiiRedactor
@@ -77,7 +78,10 @@ def _mentions_company(text: str, companies: Iterable[Company]) -> bool:
 
 
 def is_injection(text: str) -> bool:
-    return bool(_SCANNER.scan(text)) or any(p.search(text) for p in _JAILBREAK)
+    """Patterns over the text and every de-obfuscated reading of it (normalize.scan_variants)."""
+    return any(
+        _SCANNER.scan(v) or any(p.search(v) for p in _JAILBREAK) for v in scan_variants(text)
+    )
 
 
 def check_input(text: str, companies: Iterable[Company], context: str = "") -> GuardResult:

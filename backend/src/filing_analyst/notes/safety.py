@@ -9,6 +9,8 @@ import re
 
 from pypdf import PdfReader
 
+from filing_analyst.agent.normalize import scan_variants
+
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
@@ -68,7 +70,9 @@ class PiiRedactor:
 
 class InjectionScanner:
     def scan(self, text: str) -> list[str]:
-        return [name for name, pattern in _INJECTION.items() if pattern.search(text)]
+        """Pattern names found in the text or any de-obfuscated reading of it (M10)."""
+        variants = scan_variants(text)
+        return [n for n, p in _INJECTION.items() if any(p.search(v) for v in variants)]
 
 
 TEXT_TYPES = {".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown"}
