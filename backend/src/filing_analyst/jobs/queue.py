@@ -117,3 +117,7 @@ class JobQueue:
 
     async def reap(self) -> int:
         return int((await self._call("select jobs.reap() as n")).n)
+
+    async def purge_sessions(self) -> int:
+        """Expired and idle sign-in sessions (M10); run from the reaper loop."""
+        return int((await self._call("select auth.purge_sessions() as n")).n)

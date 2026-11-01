@@ -16,6 +16,16 @@ from filing_analyst.auth.tokens import token_hash
 from filing_analyst.db.tenant import tenant_session
 
 SESSION_COOKIE = "fa_session"
+# With Secure cookies the name carries the __Host- prefix: the browser then refuses it unless it
+# is Secure, Path=/ and has no Domain, so no subdomain or plain-http page can set or shadow it.
+SECURE_SESSION_COOKIE = "__Host-fa_session"
+SESSION_COOKIES = {SESSION_COOKIE, SECURE_SESSION_COOKIE}
+
+
+def session_cookie_name(secure: bool) -> str:
+    return SECURE_SESSION_COOKIE if secure else SESSION_COOKIE
+
+
 # A team API key is for machines: MCP and the ask endpoint (plus /auth/me to check a key).
 # Everything owned by a person (conversations, memories, notes, keys, team) is session-only.
 API_KEY_ROUTES = ("/mcp", "/api/v1/ask", "/api/v1/auth/me")
@@ -40,8 +50,8 @@ async def resolve_session_token(request: Request, token: str) -> Principal | Non
     async with tenant_session(request.app.state.sessionmaker, tenant_id=None, user_id=None) as s:
         row = (
             await s.execute(
-                text("select user_id, tenant_id, role from auth.resolve_session(:h)"),
-                {"h": token_hash(token)},
+                text("select user_id, tenant_id, role from auth.resolve_session(:h, :idle)"),
+                {"h": token_hash(token), "idle": request.app.state.settings.session_idle_s},
             )
         ).first()
     if row is None:
@@ -80,7 +90,7 @@ async def resolve_api_key(request: Request, key: str) -> Principal | None:
 
 
 async def get_principal(request: Request) -> Principal:
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(session_cookie_name(request.app.state.settings.cookie_secure))
     if token and (principal := await resolve_session_token(request, token)) is not None:
         return principal
     scheme, _, credential = request.headers.get("authorization", "").partition(" ")

@@ -28,7 +28,10 @@ class Settings(BaseSettings):
     app_db_password: SecretStr | None = None
 
     session_ttl_hours: int = 12
+    session_idle_s: int = Field(default=4 * 3600, ge=60)  # signed out after this much inactivity
     cookie_secure: bool = True
+    # browser origins allowed to make state-changing requests with the session cookie
+    allowed_origins: list[str] = ["http://localhost:3000"]
 
     llm_config_path: Path = Path("config/llm.yaml")
     llm_cache_enabled: bool = True

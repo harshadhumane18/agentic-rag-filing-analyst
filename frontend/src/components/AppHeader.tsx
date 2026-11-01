@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 
 import { Wordmark } from "@/components/Wordmark";
 import { ConversationList } from "@/components/chat/ConversationList";
-import { api, switchTeam } from "@/lib/api";
+import { api, signOutEverywhere, switchTeam } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
 type Notification = { id: string; kind: string; text: string; at: string; link: string };
@@ -111,6 +111,13 @@ export function AppHeader() {
         >
           <LogOut size={17} strokeWidth={1.8} aria-hidden="true" className="text-ink-3" />
           Switch team / sign out
+        </button>
+        <button
+          type="button"
+          onClick={() => signOutEverywhere(qc)}
+          className="rounded-md px-2.5 py-1 text-left text-xs font-semibold text-ink-3 hover:bg-sheet/60 hover:text-ink"
+        >
+          Sign out on all devices
         </button>
       </div>
     </header>

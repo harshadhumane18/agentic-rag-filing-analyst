@@ -13,11 +13,11 @@ from sqlalchemy import text
 from filing_analyst.api.errors import ApiError
 from filing_analyst.auth.passwords import DUMMY_HASH, verify_password_async
 from filing_analyst.auth.principal import (
-    SESSION_COOKIE,
     Principal,
     get_principal,
     principal_session,
     resolve_session_token,
+    session_cookie_name,
 )
 from filing_analyst.auth.tokens import new_token, token_hash
 from filing_analyst.config import Settings
@@ -117,7 +117,7 @@ async def login(body: LoginIn, request: Request, response: Response) -> dict[str
             {"h": token_hash(token), "u": user_id, "t": tenant_id, "ttl": ttl},
         )
     response.set_cookie(
-        SESSION_COOKIE,
+        session_cookie_name(settings.cookie_secure),
         token,
         max_age=int(ttl.total_seconds()),
         httponly=True,
@@ -134,14 +134,29 @@ async def login(body: LoginIn, request: Request, response: Response) -> dict[str
 
 @router.post("/logout", status_code=204)
 async def logout(request: Request) -> Response:
-    token = request.cookies.get(SESSION_COOKIE)
+    cookie = session_cookie_name(request.app.state.settings.cookie_secure)
+    token = request.cookies.get(cookie)
     if token and (principal := await resolve_session_token(request, token)) is not None:
         async with principal_session(request, principal) as s:
             await s.execute(
                 text("delete from sessions where token_hash = :h"), {"h": token_hash(token)}
             )
     response = Response(status_code=204)
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(cookie, path="/")
+    return response
+
+
+@router.post("/logout-all", status_code=204)
+async def logout_everywhere(
+    request: Request, principal: Principal = Depends(get_principal)
+) -> Response:
+    """End every session of this user, on every device (a lost laptop, a shared machine)."""
+    if principal.via != "session":
+        raise ApiError(403, "forbidden", "Sign out everywhere needs a signed-in session.")
+    async with principal_session(request, principal) as s:
+        await s.execute(text("select auth.logout_everywhere()"))
+    response = Response(status_code=204)
+    response.delete_cookie(session_cookie_name(request.app.state.settings.cookie_secure), path="/")
     return response
 
 

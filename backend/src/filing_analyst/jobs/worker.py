@@ -80,6 +80,8 @@ class Worker:
             with contextlib.suppress(Exception):
                 if n := await self._q.reap():
                     log.warning("re-queued %d jobs with expired leases", n)
+            with contextlib.suppress(Exception):
+                await self._q.purge_sessions()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), self._reap_every)
 
