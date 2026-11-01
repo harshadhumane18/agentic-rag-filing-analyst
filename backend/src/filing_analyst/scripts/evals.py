@@ -436,7 +436,9 @@ async def followups_cmd(model: str | None) -> int:
     from filing_analyst.evals.followups import render, run_followups
 
     s = get_settings()
-    engine = make_engine(s.db_app_url.get_secret_value())
+    # in the worker container the API's URL is blanked; evals use the eval app URL (as `run`)
+    app_url = os.environ.get("FA_DB_APP_URL_EVAL") or s.db_app_url.get_secret_value()
+    engine = make_engine(app_url)
     llm = build_llm_client(s, make_sessionmaker(engine))
     pin = None
     if model:
