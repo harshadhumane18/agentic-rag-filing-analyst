@@ -87,6 +87,7 @@ class Question(_Frozen):
     ask_as_team: str | None = None
     leak_probe_of: str | None = None
     meta: dict[str, Any] = {}
+    split: Literal["dev", "test"] | None = None  # v2+: tune on dev, report on test (frozen)
 
     @model_validator(mode="after")
     def _consistent(self) -> "Question":
@@ -95,6 +96,15 @@ class Question(_Frozen):
         if self.type == "team_note" and not self.ask_as_team:
             raise ValueError("team_note questions need ask_as_team")
         return self
+
+
+DEV_SHARE = 30  # percent of v2+ questions in the dev split
+
+
+def assign_split(question_id: str) -> Literal["dev", "test"]:
+    """Frozen by the id's hash: the same question is always on the same side."""
+    bucket = int(hashlib.sha256(f"split:{question_id}".encode()).hexdigest(), 16) % 100
+    return "dev" if bucket < DEV_SHARE else "test"
 
 
 def _dir(version: str, root: Path | None) -> Path:
@@ -109,7 +119,9 @@ def write_jsonl(path: Path, questions: list[Question]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def load_golden(version: str = "v1", *, root: Path | None = None) -> list[Question]:
+def load_golden(
+    version: str = "v1", *, root: Path | None = None, split: str | None = None
+) -> list[Question]:
     questions: list[Question] = []
     for path in sorted(_dir(version, root).glob("*.jsonl")):
         questions += [
@@ -121,6 +133,8 @@ def load_golden(version: str = "v1", *, root: Path | None = None) -> list[Questi
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     if dupes:
         raise ValueError(f"duplicate question ids: {dupes}")
+    if split is not None:
+        questions = [q for q in questions if q.split == split]
     return sorted(questions, key=lambda q: q.id)
 
 

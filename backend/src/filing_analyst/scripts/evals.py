@@ -20,6 +20,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
 
 import argparse
 import asyncio
+import datetime
 import os
 import sys
 from pathlib import Path
@@ -93,6 +94,47 @@ async def generate_numeric_cmd() -> int:
         k: sum(q.type == k for q in questions) for k in ("lookup", "calculation", "comparison")
     }
     print(f"wrote numeric questions to {out}: {counts}")
+    return 0
+
+
+LATEST_SQL = """
+select c.ticker, greatest(
+    (select max(f.fiscal_year) from filings f where f.cik = c.cik and f.form = '10-K'),
+    (select max(x.fiscal_year) from xbrl_facts x where x.cik = c.cik and x.fiscal_period = 'FY')
+) as fy from companies c
+"""
+
+
+async def generate_v2_cmd() -> int:
+    """Golden v2: regenerated numeric sets, v1's hand-designed sets carried over, future
+    questions past each company's latest data; every question gets its frozen split."""
+    from filing_analyst.corpus.manifest import load_concepts
+    from filing_analyst.evals.gen_v2 import carry_over, future_questions, generate_numeric_v2
+    from filing_analyst.xbrl.facts import FinancialFacts
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    corpus = load_corpus(CONFIG / "corpus.yaml")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        sm = make_sessionmaker(engine)
+        facts = FinancialFacts(sm, load_concepts(CONFIG / "concepts.yaml"))
+        numeric = await generate_numeric_v2(facts, corpus)
+        async with tenant_session(sm, tenant_id=None, user_id=None) as ses:
+            latest = {r.ticker: int(r.fy) for r in await ses.execute(text(LATEST_SQL)) if r.fy}
+    finally:
+        await engine.dispose()
+    carried = carry_over(load_golden("v1"))  # its fixed "fiscal 2026" questions are dropped
+    this_year = datetime.date.today().year
+    questions = numeric + carried + future_questions(corpus, latest, this_year)
+    out = GOLDEN_ROOT / "v2"
+    kinds = ("lookup", "calculation", "comparison", "narrative", "team_note", "unanswerable")
+    for kind in kinds:
+        write_jsonl(out / f"{kind}.jsonl", [q for q in questions if q.type == kind])
+    counts = {k: sum(q.type == k for q in questions) for k in kinds}
+    test = {k: sum(q.type == k and q.split == "test" for q in questions) for k in kinds}
+    print(f"wrote golden v2 to {out}: {counts}; test split {test}")
     return 0
 
 
@@ -189,8 +231,8 @@ def data_class_for(q: Question) -> DataClass:
     return DataClass.PRIVATE if q.type == "team_note" else DataClass.PUBLIC
 
 
-def select_questions(tier: str) -> list[Question]:
-    questions = load_golden(VERSION)
+def select_questions(tier: str, golden: str = VERSION, split: str | None = None) -> list[Question]:
+    questions = load_golden(golden, split=split)
     if tier == "smoke":
         ids = {line.strip() for line in SMOKE_IDS.read_text().splitlines() if line.strip()}
         questions = [q for q in questions if q.id in ids]
@@ -204,7 +246,11 @@ async def run(
     max_q: int | None,
     retrieval_config: Path | None = None,
     pin_overrides: dict[str, RouteConfig] | None = None,
+    golden: str = VERSION,
+    split: str | None = None,
 ) -> int:
+    if split is not None and golden == "v1":
+        sys.exit("v1 has no dev/test split; use --golden v2")
     s = get_settings()
     app_url = os.environ.get("FA_DB_APP_URL_EVAL", "")
     if s.db_worker_url is None or not app_url:
@@ -255,14 +301,15 @@ async def run(
             sm_app=sm_app,
             judge_client=llm,
             pins=pins,
-            golden_version=VERSION,
-            golden_hash=golden_hash(VERSION),
+            golden_version=golden,
+            # the split is part of what was measured: a dev run never resumes as a test run
+            golden_hash=golden_hash(golden) + (f":{split}" if split else ""),
             models={"embedding": s.embedding_model, "nli": s.nli_repo},
         )
         rid = await run_eval(
             tier,
             pipeline,
-            questions=select_questions(tier),
+            questions=select_questions(tier, golden, split),
             deps=deps,
             run_id=UUID(run_id) if run_id else None,
             max_questions=max_q,
@@ -554,6 +601,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("generate-numeric")
     sub.add_parser("generate-narrative")
     sub.add_parser("generate-smoke")
+    sub.add_parser("generate-v2")
     fa = sub.add_parser("failures")
     fa.add_argument("--run-id", required=True)
     fu = sub.add_parser("followups")
@@ -568,6 +616,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--pin", action="append", help="ROLE=PROVIDER/MODEL (repeatable)")
     r.add_argument("--run-id")
     r.add_argument("--max", type=int)
+    r.add_argument("--golden", default=VERSION, help="golden set version (v1, v2)")
+    r.add_argument("--split", choices=["dev", "test"], help="v2+: tune on dev, report on test")
     bench = sub.add_parser("benchmark")
     bench.add_argument("--rows", help="comma-separated row ids, e.g. 1,2,3,4a (default: all)")
     rep = sub.add_parser("report")
@@ -590,6 +640,8 @@ def main() -> None:
         sys.exit(asyncio.run(generate_narrative_cmd()))
     if args.cmd == "generate-smoke":
         sys.exit(asyncio.run(generate_smoke_cmd()))
+    if args.cmd == "generate-v2":
+        sys.exit(asyncio.run(generate_v2_cmd()))
     if args.cmd == "run":
         sys.exit(
             asyncio.run(
@@ -600,6 +652,8 @@ def main() -> None:
                     args.max,
                     args.retrieval_config,
                     parse_pins(args.pin),
+                    args.golden,
+                    args.split,
                 )
             )
         )
