@@ -89,6 +89,7 @@ async def review_sample(
     run_id: UUID,
     request: Request,
     n: int = Query(default=20, ge=1, le=60),
+    types: str | None = Query(default=None, description="comma-separated question types"),
     principal: Principal = Depends(operator_only),
 ) -> list[dict[str, Any]]:
     async with principal_session(request, principal) as s:
@@ -105,7 +106,12 @@ async def review_sample(
                 {"r": run_id},
             )
         }
-    golden = [q for q in load_golden(run.golden_version) if q.id in results]
+    wanted = {t.strip() for t in types.split(",")} if types else None
+    golden = [
+        q
+        for q in load_golden(run.golden_version)
+        if q.id in results and (wanted is None or q.type in wanted)
+    ]
     out = []
     for q in stratified(golden, n):
         r = results[q.id]
@@ -150,6 +156,17 @@ async def label(
     return {"question_id": body.question_id, "label": body.label}
 
 
+JUDGE_DECIDED = ("narrative", "team_note")  # where the LLM judge, not code, grades the answer
+CALIBRATION_TARGET = 40
+
+
+def _agreement(human: list[bool], system: list[bool]) -> tuple[float | None, float | None]:
+    if not human:
+        return None, None
+    agree = sum(h == m for h, m in zip(human, system, strict=True)) / len(human)
+    return round(agree, 4), round(kappa(system, human), 4)
+
+
 @router.get("/{run_id}/agreement")
 async def agreement(
     run_id: UUID, request: Request, principal: Principal = Depends(operator_only)
@@ -159,7 +176,7 @@ async def agreement(
         rows = (
             await s.execute(
                 text(
-                    "select h.label = 'correct' as human, "
+                    "select h.question_id, h.label = 'correct' as human, "
                     "coalesce((e.scores->>'correct')::boolean, false) as system "
                     "from human_labels h join eval_results e on e.run_id = h.run_id "
                     "and e.question_id = h.question_id where h.run_id = :r"
@@ -167,12 +184,19 @@ async def agreement(
                 {"r": run_id},
             )
         ).all()
-    human, system = [r.human for r in rows], [r.system for r in rows]
-    n = len(rows)
+    agree, k = _agreement([r.human for r in rows], [r.system for r in rows])
+    decided = [r for r in rows if r.question_id.startswith(JUDGE_DECIDED)]
+    j_agree, j_kappa = _agreement([r.human for r in decided], [r.system for r in decided])
     return {
-        "n": n,
-        "agreement": round(sum(h == m for h, m in zip(human, system, strict=True)) / n, 4)
-        if n
-        else None,
-        "kappa": round(kappa(system, human), 4) if n else None,
+        "n": len(rows),
+        "agreement": agree,
+        "kappa": k,
+        # the judge's own calibration: human labels on the answers it decides
+        "judge_decided": {
+            "n": len(decided),
+            "agreement": j_agree,
+            "kappa": j_kappa,
+            "target": CALIBRATION_TARGET,
+            "status": "ok" if len(decided) >= CALIBRATION_TARGET else "pending",
+        },
     }

@@ -1,0 +1,18 @@
+{
+ "content": "{\"key_points\":[false],\"faithful\":true,\"unsupported_claims\":[],\"rationale\":\"The candidate makes no claim about Walmart's eCommerce profitability, so the expected point that it is approaching profitability is not addressed and thus marked false. With no claims present, the faithfulness check is vacuously true. No unsupported claims exist.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 441,
+  "output_tokens": 151
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-20b",
+ "latency_ms": 537,
+ "cached": false,
+ "rate_limit": [
+  995,
+  2308,
+  42.69
+ ]
+}

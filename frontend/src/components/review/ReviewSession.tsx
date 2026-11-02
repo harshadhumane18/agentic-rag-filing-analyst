@@ -28,15 +28,31 @@ function expectedText(e: Record<string, unknown>): string {
   return JSON.stringify(e);
 }
 
+type Mode = "spot" | "judge";
+const SAMPLES: Record<Mode, { label: string; query: string }> = {
+  spot: { label: "Spot check · 20 answers, every type", query: "n=20" },
+  judge: { label: "Judge calibration · 40 narrative and team-note answers", query: "n=40&types=narrative,team_note" },
+};
+type Agreement = {
+  n: number;
+  agreement: number | null;
+  kappa: number | null;
+  judge_decided?: { n: number; kappa: number | null; target: number; status: "ok" | "pending" };
+};
+
 export function ReviewSession({ runId }: { runId: string }) {
-  const sample = useQuery({ queryKey: ["review", runId], queryFn: () => api<Item[]>(`/api/v1/evals/runs/${runId}/review-sample?n=20`) });
+  const [mode, setMode] = useState<Mode>("spot");
+  const sample = useQuery({
+    queryKey: ["review", runId, mode],
+    queryFn: () => api<Item[]>(`/api/v1/evals/runs/${runId}/review-sample?${SAMPLES[mode].query}`),
+  });
   const [i, setI] = useState(0);
   const [note, setNote] = useState("");
   const [source, setSource] = useState<EvidenceRef | null>(null);
   const [finished, setFinished] = useState(false);
   const agreement = useQuery({
     queryKey: ["agreement", runId],
-    queryFn: () => api<{ n: number; agreement: number | null; kappa: number | null }>(`/api/v1/evals/runs/${runId}/agreement`),
+    queryFn: () => api<Agreement>(`/api/v1/evals/runs/${runId}/agreement`),
     enabled: finished,
   });
   const items = sample.data ?? [];
@@ -64,12 +80,46 @@ export function ReviewSession({ runId }: { runId: string }) {
             Automated grading agreement with your labels: {Math.round(a.agreement * 100)}% (n={a.n}, κ={a.kappa?.toFixed(2)})
           </p>
         )}
+        {a?.judge_decided && (
+          <p className="mt-1 text-ink-2">
+            Judge calibration (narrative and team notes):{" "}
+            {a.judge_decided.status === "ok"
+              ? `κ=${a.judge_decided.kappa?.toFixed(2)} on ${a.judge_decided.n} labels`
+              : `${a.judge_decided.n} of ${a.judge_decided.target} labelled`}
+          </p>
+        )}
       </div>
     );
   }
-  if (!item) return <p className="text-sm text-ink-3">No answers to review in this run.</p>;
+  const choose = (m: Mode) => {
+    setMode(m);
+    setI(0);
+  };
+  const picker = (
+    <div role="group" aria-label="Sample" className="flex flex-wrap gap-2 lg:col-span-2">
+      {(Object.keys(SAMPLES) as Mode[]).map((m) => (
+        <button
+          key={m}
+          type="button"
+          aria-pressed={mode === m}
+          onClick={() => choose(m)}
+          className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${mode === m ? "border-ink bg-ink text-sheet" : "border-rule bg-sheet text-ink-2 hover:border-ink-3"}`}
+        >
+          {SAMPLES[m].label}
+        </button>
+      ))}
+    </div>
+  );
+  if (!item)
+    return (
+      <div className="space-y-4">
+        {picker}
+        <p className="text-sm text-ink-3">No answers to review in this sample.</p>
+      </div>
+    );
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {i === 0 && picker}
       <div className="space-y-4 rounded-lg border border-rule bg-sheet p-5 text-sm shadow-sheet sm:p-7">
         <div className="flex items-center gap-3">
           <p className="text-xs font-semibold text-ink-3">

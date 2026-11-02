@@ -4,11 +4,11 @@
   "model": "qwen2.5:7b-instruct"
  },
  "judge": {
-  "provider": "ollama",
-  "model": "qwen2.5:7b-instruct"
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b"
  },
  "judge_secondary": {
-  "provider": "ollama",
-  "model": "qwen2.5:7b-instruct"
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b"
  }
 }

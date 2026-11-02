@@ -11,6 +11,7 @@ METRICS = (
     "correct",
     "coverage",
     "accuracy_when_answered",
+    "key_point_coverage",
     "numeric_accuracy",
     "citation_precision",
     "faithfulness",
@@ -42,6 +43,18 @@ def _family_warning(pins: dict[str, Any]) -> list[str]:
     if not same:
         return []
     return [f"- **Same-family judging:** {', '.join(same)} shares the answer model's family"]
+
+
+def _human_line(h: dict[str, Any] | None) -> str:
+    """Where the judge actually decides (narrative, team notes): agreement with the owner's
+    labels. Never more than what was labelled."""
+    n = int((h or {}).get("n") or 0)
+    if n < 40:
+        return f"- Judge vs human labels (narrative, team notes): pending ({n} of 40 labelled)"
+    return (
+        f"- Judge vs human labels (narrative, team notes): agreement {h['agreement']:.2f}, "  # type: ignore[index]
+        f"Cohen's κ {h['kappa']:.2f} (n={n})"  # type: ignore[index]
+    )
 
 
 def render_report(
@@ -113,6 +126,7 @@ def render_report(
             f"- Judge vs exact numeric truth: agreement {cal['agreement']:.2f}, "
             f"Cohen's κ {cal['kappa']:.2f} (n={cal['n']})",
             f"- Primary vs secondary judge agreement: {inter}",
+            _human_line(run.get("human_judge")),
         ]
         if cal.get("disagreements"):
             lines.append(f"- Judge disagreements: {', '.join(cal['disagreements'])}")

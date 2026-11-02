@@ -438,9 +438,25 @@ async def report(run_id: str) -> int:
                 .mappings()
                 .all()
             )
+            labels = (
+                await ses.execute(
+                    text(
+                        "select h.question_id, h.label = 'correct' as human, "
+                        "coalesce((e.scores->>'correct')::boolean, false) as system "
+                        "from human_labels h join eval_results e on e.run_id = h.run_id "
+                        "and e.question_id = h.question_id where h.run_id = :r"
+                    ),
+                    {"r": run_id},
+                )
+            ).all()
     finally:
         await engine.dispose()
+    from filing_analyst.evals.review_router import JUDGE_DECIDED, _agreement
+
+    decided = [r for r in labels if r.question_id.startswith(JUDGE_DECIDED)]
+    j_agree, j_kappa = _agreement([r.human for r in decided], [r.system for r in decided])
     run_info: dict[str, Any] = {
+        "human_judge": {"n": len(decided), "agreement": j_agree, "kappa": j_kappa},
         "id": str(row.id),
         "tier": row.tier,
         "pipeline": row.pipeline,
