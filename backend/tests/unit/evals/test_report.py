@@ -123,3 +123,12 @@ def test_the_report_shows_the_prompt_version() -> None:
     assert "prompt `0123456789ab`" in render_report(
         {**RUN, "prompt": "0123456789ab"}, SUMMARY, RESULTS
     )
+
+
+def test_the_report_flags_a_same_family_judge() -> None:
+    pins = {
+        "reasoning": {"provider": "ollama", "model": "qwen2.5:7b-instruct"},
+        "judge_secondary": {"provider": "ollama", "model": "qwen2.5:7b-instruct"},
+    }
+    assert "Same-family judging" in render_report({**RUN, "pins": pins}, SUMMARY, RESULTS)
+    assert "Same-family" not in render_report(RUN, SUMMARY, RESULTS)

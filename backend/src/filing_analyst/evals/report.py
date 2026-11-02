@@ -4,6 +4,9 @@ import math
 from decimal import Decimal
 from typing import Any
 
+from filing_analyst.llm.config import RouteConfig
+from filing_analyst.llm.families import same_family_judges
+
 METRICS = (
     "correct",
     "coverage",
@@ -34,6 +37,13 @@ def _pct(values: list[int], q: float) -> int:
     return ordered[min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1)]
 
 
+def _family_warning(pins: dict[str, Any]) -> list[str]:
+    same = same_family_judges({r: RouteConfig(**p) for r, p in pins.items()})
+    if not same:
+        return []
+    return [f"- **Same-family judging:** {', '.join(same)} shares the answer model's family"]
+
+
 def render_report(
     run: dict[str, Any], summary: dict[str, Any], results: list[dict[str, Any]]
 ) -> str:
@@ -47,6 +57,7 @@ def render_report(
         f"- Config hash `{run['config_hash']}` · prompt `{run.get('prompt') or '—'}` · "
         f"golden set `{run['golden_version']}`",
         f"- Pinned models: {pins or '—'}",
+        *_family_warning(run["pins"]),
         "",
         "Values are point estimates with 95% intervals (Wilson for rates, bootstrap for means).",
         "",
