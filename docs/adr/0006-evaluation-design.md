@@ -34,7 +34,7 @@ The project claims accuracy, and claims need numbers a reviewer can reproduce. T
 6. **The 2026-10-27 baselines** (naive and hybrid) answered with **`qwen2.5:7b-instruct` on the local GPU**, judged by `gpt-oss-20b` (Groq), with `qwen2.5` as the secondary judge. The production answer model (`gpt-oss-120b`) had used up its daily quota that day. Both pipelines use the same models, so the comparison is fair. Absolute scores are for a 7B answer model, not the production one.
 
 ## Consequences
-- **The confidence intervals are wide** at n=143 (per type n≈24–30). Only differences whose intervals don't overlap are claimed as real.
+- **The confidence intervals are wide** at n=143 (per type n≈24–30). Only differences whose intervals don't overlap are claimed as real. *Superseded 2026-11-02 by [ADR-0015](0015-paired-eval-statistics.md): comparisons are paired (Δ, paired CI, McNemar p, MDE).*
 - **Judge calibration is measured:**
   - naive run: agreement with numeric truth 0.92 (κ 0.47, n=24)
   - hybrid run: 0.96 (κ 0.83, n=24)

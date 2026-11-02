@@ -14,6 +14,8 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   followups [--model PROVIDER/MODEL]      M7 follow-up rewriting eval (markdown to stdout)
   nli-calibrate [--build] [--model P/M]   NLI threshold calibration (markdown to stdout)
   failures --run-id ID                    failure analysis of a run (markdown to stdout)
+  compare --a RUN --b RUN [--metrics M,...] [--by-type]
+                                          paired comparison (Δ, paired CI, p, MDE), ADR-0015
 """
 
 import argparse
@@ -489,6 +491,62 @@ async def nli_calibrate_cmd(build: bool, model: str | None) -> int:
     return 0
 
 
+COMPARE_METRICS = ("correct", "numeric_correct", "faithful", "abstain_correct", "hit_at_10")
+RUNS_SQL = "select id, pipeline, tier, golden_version from eval_runs where id in (:a, :b)"
+
+
+async def compare_cmd(a: str, b: str, metrics: list[str], by_type: bool) -> int:
+    from filing_analyst.evals.stats import compare_rows, render_comparison
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
+            runs = {
+                str(r.id): r
+                for r in await ses.execute(
+                    text(RUNS_SQL),
+                    {"a": a, "b": b},
+                )
+            }
+            rows: dict[str, dict[str, dict[str, Any]]] = {a: {}, b: {}}
+            for run_id in (a, b):
+                for r in await ses.execute(
+                    text(
+                        "select question_id, scores from eval_results "
+                        "where run_id = :r and status = 'scored'"
+                    ),
+                    {"r": run_id},
+                ):
+                    rows[run_id][r.question_id] = r.scores or {}
+    finally:
+        await engine.dispose()
+    if set(runs) != {a, b}:
+        sys.exit("both runs must exist")
+    if runs[a].golden_version != runs[b].golden_version:
+        sys.exit("the runs use different golden sets: a paired comparison needs the same one")
+    label_a, label_b = runs[a].pipeline, runs[b].pipeline
+    if label_a == label_b:
+        label_a, label_b = f"{label_a} {a[:8]}", f"{label_b} {b[:8]}"
+    groups: dict[str, set[str] | None] = {"all": None}
+    if by_type:
+        for qid in rows[a].keys() | rows[b].keys():
+            groups.setdefault(qid.rsplit("-", 1)[0], set()).add(qid)  # type: ignore[union-attr]
+    for name, ids in groups.items():
+        ra, rb = (
+            (rows[a], rows[b])
+            if ids is None
+            else tuple({k: v for k, v in rows[x].items() if k in ids} for x in (a, b))
+        )
+        table = [c for m in metrics if (c := compare_rows(ra, rb, m))]
+        if table:
+            print(f"\n### {name}\n")
+            print(render_comparison(table, label_a, label_b), end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.evals")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -514,6 +572,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--rows", help="comma-separated row ids, e.g. 1,2,3,4a (default: all)")
     rep = sub.add_parser("report")
     rep.add_argument("--run-id", required=True)
+    cmp_ = sub.add_parser("compare")
+    cmp_.add_argument("--a", required=True, help="baseline run id")
+    cmp_.add_argument("--b", required=True, help="candidate run id")
+    cmp_.add_argument("--metrics", default=",".join(COMPARE_METRICS))
+    cmp_.add_argument("--by-type", action="store_true")
     return parser
 
 
@@ -546,6 +609,8 @@ def main() -> None:
         sys.exit(asyncio.run(followups_cmd(args.model)))
     if args.cmd == "nli-calibrate":
         sys.exit(asyncio.run(nli_calibrate_cmd(args.build, args.model)))
+    if args.cmd == "compare":
+        sys.exit(asyncio.run(compare_cmd(args.a, args.b, args.metrics.split(","), args.by_type)))
     if args.cmd == "benchmark":
         sys.exit(asyncio.run(benchmark(args.rows.split(",") if args.rows else None)))
     sys.exit(asyncio.run(report(args.run_id)))
