@@ -41,8 +41,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
-markers = ["live: hits real LLM providers", "perf: latency budgets, run on an idle machine", "model: loads the real local embedding model (downloads once)"]
-addopts = "-m 'not live and not perf'"
+markers = ["live: hits real LLM providers", "perf: latency budgets, run on an idle machine", "model: loads the real local embedding model (downloads once)", "nightly: the paired retrieval gate against main's recorded rows (no LLM)"]
+addopts = "-m 'not live and not perf and not nightly'"
 
 [tool.ruff]
 line-length = 100

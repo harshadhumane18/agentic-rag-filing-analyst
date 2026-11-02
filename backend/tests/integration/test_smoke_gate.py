@@ -152,7 +152,8 @@ async def test_smoke_gate(
         PINS.write_text(json.dumps({r: p.model_dump() for r, p in pins.items()}, indent=1) + "\n")
         BASELINE.write_text(json.dumps(row.summary, indent=1, sort_keys=True) + "\n")
         return
-    assert gate_failures(json.loads(BASELINE.read_text()), row.summary) == []
+    floors = json.loads((SMOKE / "floors.json").read_text())
+    assert gate_failures(json.loads(BASELINE.read_text()), row.summary, floors) == []
 
 
 async def test_fixture_client_miss_is_stale(tmp_path: Path) -> None:
