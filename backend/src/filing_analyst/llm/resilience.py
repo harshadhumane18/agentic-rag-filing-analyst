@@ -95,6 +95,13 @@ class TokenBucket:
                 waits.append((need - self._tok) * 60 / self._tpm)
         return max(waits)
 
+    def reserve(self, tokens: int) -> float:
+        """Take a call's share now and return how long to wait before making it. The balance
+        may go negative: the next caller's wait then includes this one's."""
+        wait = self.wait_for(tokens)
+        self.take(tokens)
+        return wait
+
     def take(self, tokens: int) -> None:
         self._refill()
         if self._rpm:

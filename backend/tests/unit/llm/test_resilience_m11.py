@@ -144,3 +144,31 @@ async def test_the_switch_reads_are_cached() -> None:
     sw = ProviderSwitches(None, clock=lambda: now[0])  # type: ignore[arg-type]
     sw._read_at, sw._off = 0.0, {"groq"}
     assert await sw.disabled() == {"groq"}  # within the ttl: no query (sm is None)
+
+
+def test_concurrent_reservations_queue_up() -> None:
+    b = TokenBucket(requests_per_min=1, clock=lambda: 0.0)
+    assert [b.reserve(10) for _ in range(3)] == [0, pytest.approx(60.0), pytest.approx(120.0)]
+
+
+async def test_a_cancelled_quota_wait_releases_the_half_open_trial(cfg: LlmConfig) -> None:
+    now = [0.0]
+    limited = cfg.model_copy(update={"limits": {"groq/big": {"requests_per_min": 1}}})
+    providers = {n: OpenAICompatProvider(limited.providers[n], "k") for n in ("groq", "gemini")}
+
+    async def cancelled(s: float) -> None:
+        raise asyncio.CancelledError
+
+    c = LlmClient(
+        limited, providers, cache=None, recorder=None, max_retry_wait_s=5, cache_enabled=False,
+        sleep=cancelled, clock=lambda: now[0],
+    )  # fmt: skip
+    b = c._breaker("groq", "big")
+    for _ in range(5):
+        b.record_failure()
+    now[0] = 61.0  # past the cooldown: the next call is the half-open trial
+    route = limited.roles["reasoning"][0]
+    c._bucket(route).take(1)  # type: ignore[union-attr]  # the quota is spent: the call waits
+    with pytest.raises(asyncio.CancelledError):
+        await chat(c)
+    assert b.allow()  # the trial was released, the model isn't skipped forever

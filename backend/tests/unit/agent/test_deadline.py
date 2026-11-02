@@ -82,6 +82,27 @@ async def test_a_hung_tool_is_cut_off() -> None:
     _ = fact_tool
 
 
+async def test_running_out_while_gathering_still_answers_with_the_evidence() -> None:
+    """The gathering steps stop early enough to leave the answer step its own share."""
+
+    async def hung(ctx: Any, a: Any) -> Any:
+        await asyncio.sleep(60)
+
+    llm = ScriptedLlm(
+        plan("Apple"),
+        reply(calls=[call("get_financial_fact", ticker="AAPL")]),
+        reply(calls=[call("search_documents", query="revenue")]),
+        ANSWER,
+    )
+    reg = Registry([tool("get_financial_fact", fact_tool), tool("search_documents", hung)])
+    d = replace(deps(llm), budgets=BUDGET, registry=reg)
+    started = time.monotonic()
+    final, _ = await run(d, "What was Apple's revenue in fiscal 2024?")
+    assert time.monotonic() - started < BUDGET.max_seconds + 2
+    assert not final["answer"]["abstained"], final["answer"]
+    assert "391" in final["answer"]["answer_markdown"]
+
+
 async def test_the_time_limit_reads_as_a_sentence() -> None:
     d = replace(deps(Hangs(1)), budgets=BUDGET)
     final, _ = await run(d, "What was Apple's revenue in fiscal 2024?")

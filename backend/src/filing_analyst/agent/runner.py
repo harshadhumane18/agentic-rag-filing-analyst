@@ -119,8 +119,13 @@ class AgentRunner:
         owner_id: str | None = None,
         lease_s: float = 30.0,
         auto_pickup_s: float = 3600.0,
+        lease_sm: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._deps, self._sm, self._pool = deps, sm_app, pool
+        # lease bookkeeping (claims, heartbeats) on its own small pool: a busy app pool must
+        # not make a heartbeat wait out its own lease
+        self._lease_sm = lease_sm or sm_app
+        self._bg: set[asyncio.Task[None]] = set()
         self.owner_id = owner_id or default_owner_id()
         self.lease_s, self.auto_pickup_s = lease_s, auto_pickup_s
         self._live: set[UUID] = set()  # runs this process is driving
@@ -147,14 +152,17 @@ class AgentRunner:
         return self._draining
 
     async def _call(self, sql: str, **params: Any) -> Any:
-        async with tenant_session(self._sm, tenant_id=None, user_id=None) as s:
+        async with tenant_session(self._lease_sm, tenant_id=None, user_id=None) as s:
             return (await s.execute(text(sql), params)).first()
 
-    async def _claim(self, run_id: UUID) -> bool:
-        row = await self._call(
-            "select agent.claim_run(:r, :o, :l) as ok", r=run_id, o=self.owner_id, l=self._lease()
-        )
-        return bool(row.ok)
+    async def _claim(self, p: Principal, run_id: UUID) -> bool:
+        """Claim one of the caller's team's runs (claim_run checks the tenant, migration 0027)."""
+        async with tenant_session(self._lease_sm, tenant_id=p.tenant_id, user_id=p.user_id) as s:
+            ok = await s.scalar(
+                text("select agent.claim_run(:r, :o, :l)"),
+                {"r": run_id, "o": self.owner_id, "l": self._lease()},
+            )
+        return bool(ok)
 
     def _lease(self) -> int:
         return max(1, round(self.lease_s))
@@ -188,6 +196,8 @@ class AgentRunner:
     async def claim_next(self) -> bool:
         """Claim the oldest recent orphan or queued run and drive it to the end (no client is
         attached; its events still go to agent_events). False when there is none."""
+        if self._draining:
+            return False
         row = await self._call(
             "select * from agent.claim_next_run(:o, :l, make_interval(secs => :a))",
             o=self.owner_id,
@@ -198,13 +208,20 @@ class AgentRunner:
             return False
         p = Principal(UUID(str(row.user_id)), UUID(str(row.tenant_id)), Role(row.role), "session")
         run_id = UUID(str(row.id))
+        if self._draining:  # shutdown began while we claimed it: hand it straight back
+            await self._release_lease(run_id, "queued")
+            return False
         try:
             self.reserve(run_id)
         except RunBusy:
             return True  # already ours here
         log.info("picked up run %s (its previous owner stopped)", run_id)
-        async for _ in self._drive(p, run_id, None, bool(row.eval_mode), None):
-            pass
+        try:
+            async for _ in self._drive(p, run_id, None, bool(row.eval_mode), None):
+                pass
+        except BaseException:
+            self._release_unstarted(run_id)
+            raise
         return True
 
     async def tail(self, p: Principal, run_id: UUID, after: int = 0) -> AsyncIterator[Any]:
@@ -280,8 +297,10 @@ class AgentRunner:
                     await s.scalar(
                         text(
                             "insert into agent_runs (tenant_id, user_id, conversation_id, "
-                            "question, status, eval_mode, history, prompt_version) values "
-                            "(:t, :u, :c, :q, 'queued', :e, cast(:h as jsonb), :pv) returning id"
+                            "question, status, eval_mode, history, prompt_version, owner_id, "
+                            "lease_until, heartbeat_at) values (:t, :u, :c, :q, 'running', :e, "
+                            "cast(:h as jsonb), :pv, :o, now() + make_interval(secs => :l), "
+                            "now()) returning id"
                         ),
                         {
                             "t": p.tenant_id,
@@ -291,6 +310,8 @@ class AgentRunner:
                             "e": eval_mode,
                             "h": json.dumps(history),
                             "pv": self.prompt_version,
+                            "o": self.owner_id,
+                            "l": self._lease(),
                         },
                     )
                 )
@@ -309,7 +330,8 @@ class AgentRunner:
                         "r": run_id,
                     },
                 )
-        await self._claim(run_id)  # a fresh id: ours (if not, an executor already took it)
+        # created already leased to us (in the admission transaction): no executor can take it
+        # between its insert and our claim, as one could when it was created 'queued'
         self.reserve(run_id)
         graph_input = {"question": question, "history": history, "eval_mode": eval_mode}
         first = ("run_started", {"question": question})
@@ -333,11 +355,16 @@ class AgentRunner:
             ).first()
         if row is None or row.status not in RESUMABLE:
             raise LookupError("no resumable run with that id")
-        if run_id in self._live or not await self._claim(run_id):
+        attach = run_id in self._live or not await self._claim(p, run_id)
+        if not attach:
+            try:
+                self.reserve(run_id)
+            except RunBusy:  # a concurrent resume here claimed it too (same owner): follow it
+                attach = True
+        if attach:
             async for ev in self.tail(p, run_id):
                 yield ev
             return
-        self.reserve(run_id)
         command: Command[Any] | None = (
             Command(resume=resume_value) if resume_value is not None else None
         )
@@ -353,7 +380,9 @@ class AgentRunner:
         attempt can drive it. Once the task runs, its own `finally` does this."""
         if run_id not in self._tasks:
             self.release(run_id)
-            asyncio.get_running_loop().create_task(self._release_lease(run_id, "keep"))
+            t = asyncio.get_running_loop().create_task(self._release_lease(run_id, "keep"))
+            self._bg.add(t)
+            t.add_done_callback(self._bg.discard)
 
     async def _release_lease(self, run_id: UUID, status: str) -> None:
         try:
@@ -467,6 +496,11 @@ class AgentRunner:
             RUNS_IN_FLIGHT.inc()
             me = asyncio.current_task()
             beat = asyncio.create_task(self._heartbeat(run_id, me)) if me else None
+
+            def stop_beat() -> None:
+                if beat is not None:
+                    beat.cancel()
+
             inp = graph_input
             try:
                 if first is not None:
@@ -494,6 +528,9 @@ class AgentRunner:
                             run_config(str(run_id), emit, p, eval_mode),
                             durability="sync",
                         )
+                # the graph is done: stop renewing before the final status is written, or a
+                # beat that sees it would think the lease was lost and cancel the finish
+                stop_beat()
                 status, usage = await self._finish(p, run_id, out, time.monotonic() - started)
                 AGENT_RUNS.labels(status).inc()
                 AGENT_SECONDS.observe(time.monotonic() - started)
@@ -511,23 +548,30 @@ class AgentRunner:
                     await self._release_lease(run_id, "queued")
                 raise
             except Exception as exc:  # a failed run is recorded, never silently lost
+                stop_beat()
                 code = error_code(exc)
                 log.exception("run %s failed (%s)", run_id, code)
                 async with self._session(p) as s:
-                    await s.execute(
+                    mine = await s.scalar(
                         text(
                             "update agent_runs set status = 'failed', error = :e, "
-                            "finished_at = now() where id = :r"
+                            "finished_at = now() where id = :r and owner_id = :o returning 1"
                         ),
-                        {"e": f"{code}: {type(exc).__name__}: {exc}"[:500], "r": run_id},
+                        {
+                            "e": f"{code}: {type(exc).__name__}: {exc}"[:500],
+                            "r": run_id,
+                            "o": self.owner_id,
+                        },
                     )
-                await emit("error", code=code, message=ERROR_MESSAGES[code])
-                await emit("run_finished", status="failed")
-                await self._release_lease(run_id, "keep")
+                if mine is None:  # another process drives it now: its outcome stands
+                    log.warning("run %s failed here after its lease moved on", run_id)
+                else:
+                    await emit("error", code=code, message=ERROR_MESSAGES[code])
+                    await emit("run_finished", status="failed")
+                    await self._release_lease(run_id, "keep")
             finally:
                 RUNS_IN_FLIGHT.dec()
-                if beat is not None:
-                    beat.cancel()
+                stop_beat()
                 self._tasks.pop(run_id, None)
                 self.release(run_id)
                 queue.put_nowait(None)

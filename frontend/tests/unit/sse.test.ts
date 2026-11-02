@@ -115,6 +115,22 @@ describe("reconnecting", () => {
     expect(result.finished).toBe(false);
   });
 
+  it("restarts the backoff when a poll brings events", async () => {
+    const quiet = () => new Response("[]", { status: 200 });
+    const running = () => new Response(JSON.stringify({ status: "running" }), { status: 200 });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(streamOf([frame(ev(1, "run_started", { question: "q" }))]))
+      .mockResolvedValueOnce(quiet())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(quiet())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(new Response(JSON.stringify([ev(2, "plan", { steps: [] })]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([ev(3, "run_finished", { status: "done", steps: 0, tokens: 0 })]), { status: 200 }));
+    const sleeps: number[] = [];
+    await streamRun("/api/v1/ask", {}, () => {}, { sleep: async (ms) => void sleeps.push(ms) });
+    expect(sleeps).toEqual([1000, 2000, 1000]);
+  });
+
   it("ignores ping comments", () => {
     const { events } = parseSSE(": ping\n\n" + frame(ev(1, "run_started", { question: "q" })), "");
     expect(events.map((e) => e.seq)).toEqual([1]);

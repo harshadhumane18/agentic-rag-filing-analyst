@@ -27,6 +27,8 @@ class RunExecutor:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self._runner.drain()  # hands every live run back as 'queued'
+        # pickups still in flight: claim_next hands a run claimed during the drain back itself
+        await asyncio.gather(*self._drives, return_exceptions=True)
 
     async def _loop(self) -> None:
         last_park = 0.0

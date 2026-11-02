@@ -61,7 +61,7 @@ Each with a test; the load numbers are in the [load report](reports/load.md).
 | Failure | What happens now | Test |
 |---|---|---|
 | The API process dies mid-run | The run's lease (30 s, renewed every 10 s) expires; any process's executor claims it and continues from its last checkpoint. Runs older than 1 hour are not picked up automatically (no silent re-billing after a deploy); their user resumes them | `tests/integration/agent/test_durable_runs.py` |
-| A deploy or restart | Shutdown drains: live runs are handed back as `queued` and picked up at once elsewhere; `/health/ready` answers 503 `draining` meanwhile | `test_durable_runs.py`, `test_errors.py` |
+| A deploy or restart | Shutdown drains: live runs are handed back as `queued` and picked up at once elsewhere. A release never reopens a run that already finished | `test_durable_runs.py` |
 | A burst of questions | Admission is checked in the run's insert transaction, one at a time: 8 runs at once overall, 4 per team; beyond that 503 `capacity` / 429 `team_capacity` with `Retry-After` | `test_capacity.py`, `make load` |
 | A run that never ends | One deadline (`agent_max_seconds`) covers every LLM call, tool call and quota wait; the agent answers with what it has or abstains `time_budget_exhausted` | `tests/unit/agent/test_deadline.py` |
 | Long conversations and tool output | Old tool rounds are stubbed in the prompt (evidence kept), repeated evidence reuses its id, the prompt has a token cap | `tests/unit/agent/test_context.py` |
@@ -91,6 +91,10 @@ Each with a test; the load numbers are in the [load report](reports/load.md).
   existing ones.
 
 **Residual, known:**
+- **`/health/ready` reports `draining`, but behind uvicorn nobody sees it:** the drain runs in the
+  lifespan shutdown, after uvicorn has stopped accepting connections. Take an instance out of
+  the load balancer before stopping it (a pre-stop hook); the hand-over itself doesn't depend on
+  the probe.
 - The caps are per deployment and fixed in config; there is no per-tenant quota or priority.
 - The quota figures in `config/llm.yaml` are approximate published free-tier limits. Groq's
   headers correct them on every call; Gemini sends none, so its bucket is only as good as the

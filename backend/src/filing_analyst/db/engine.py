@@ -17,7 +17,7 @@ def make_engine(
         pool_pre_ping=True,
         hide_parameters=True,  # bound values (questions, notes, emails) never reach error logs
         pool_size=pool_size,
-        max_overflow=0 if pool_size == 1 else 10,
+        max_overflow=0 if pool_size <= 2 else 10,
         pool_timeout=pool_timeout,
         connect_args={"connect_timeout": 3, "application_name": application_name},
     )

@@ -26,12 +26,10 @@ INSERT = text(
     "insert into approvals (tenant_id, run_id, requested_by, tool, args, status) "
     "values (:t, :r, :u, :tool, cast(:a as jsonb), 'pending') returning id"
 )
-PENDING = text(
-    "select id, tool, args from approvals where id = :i and status = 'pending' for update"
-)
+PENDING = text("select id, tool, args from approvals where id = :i and status = 'pending'")
 DECIDE = text(
     "update approvals set status = :s, decided_by = :u, decided_at = now(), job_id = :j "
-    "where id = :i"
+    "where id = :i and status = 'pending' returning id"
 )
 
 
@@ -45,20 +43,30 @@ class Decision:
 async def decide(
     deps: AgentDeps, principal: Principal, approval_id: UUID | str, approve: bool
 ) -> Decision:
+    """No transaction stays open while the job is enqueued (that may download EDGAR's ticker
+    list): read, enqueue (idempotent per company), then a conditional update, so of two admins
+    deciding at once exactly one wins and the other gets LookupError (409)."""
     if principal.role is not Role.ADMIN:
         raise PermissionError("only a team admin can decide approvals")
-    async with tenant_session(
-        deps.sm_app, tenant_id=principal.tenant_id, user_id=principal.user_id
-    ) as s:
+
+    def session() -> Any:
+        return tenant_session(deps.sm_app, tenant_id=principal.tenant_id, user_id=principal.user_id)
+
+    async with session() as s:
         row = (await s.execute(PENDING, {"i": approval_id})).first()
-        if row is None:
-            raise LookupError("no pending approval with that id in this team")
-        job = None
-        if approve and row.tool == "ingest_company":
-            ctx = ToolContext(principal, {}, deps)
-            job, _ = await enqueue_ingest(ctx, str(row.args["ticker"]))
-        status = "approved" if approve else "rejected"
-        await s.execute(DECIDE, {"s": status, "u": principal.user_id, "j": job, "i": approval_id})
+    if row is None:
+        raise LookupError("no pending approval with that id in this team")
+    job = None
+    if approve and row.tool == "ingest_company":
+        ctx = ToolContext(principal, {}, deps)
+        job, _ = await enqueue_ingest(ctx, str(row.args["ticker"]))
+    status = "approved" if approve else "rejected"
+    async with session() as s:
+        won = await s.scalar(
+            DECIDE, {"s": status, "u": principal.user_id, "j": job, "i": approval_id}
+        )
+    if won is None:
+        raise LookupError("no pending approval with that id in this team")
     return Decision(UUID(str(approval_id)), status, job)
 
 

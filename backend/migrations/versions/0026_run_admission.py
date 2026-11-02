@@ -44,7 +44,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT count(*)::int, (count(*) FILTER (WHERE tenant_id = app_tenant_id()))::int
     FROM public.agent_runs WHERE {LIVE}
 $$;
-"""
+"""  # noqa: S608 - composed from constants
 
 DOWN = """
 DROP FUNCTION agent.admit_run(int, int);

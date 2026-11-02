@@ -139,3 +139,66 @@ async def test_lost_lease_stops_the_driver(
         )
     await asyncio.sleep(0.8)  # the next heartbeat finds the lease gone
     assert run_id not in runner._tasks  # the driver stopped instead of racing the new owner
+
+
+async def test_a_new_run_is_leased_from_its_insert(
+    agent_deps,
+    app_sessionmaker,
+    pool,
+    two_tenants,  # type: ignore[no-untyped-def]  # noqa: F811
+) -> None:
+    """M11 review: a run created 'queued' could be taken by another process's executor between
+    its insert and its claim, and then driven twice."""
+    gate, calls = asyncio.Event(), {"n": 0}
+    deps = replace(
+        agent_deps,
+        llm=Scripted(PLAN, CALL, reply("done"), ANSWER),
+        registry=slow_registry(gate, calls),
+    )
+    a_runner = AgentRunner(deps, app_sessionmaker, pool, owner_id="proc-a", lease_s=30.0)
+    b_runner = AgentRunner(deps, app_sessionmaker, pool, owner_id="proc-b", lease_s=30.0)
+    a, _ = two_tenants
+    events = a_runner.start(who(a), "What was Apple's revenue in fiscal 2024?")
+    first = await anext(events)
+    async with tenant_session(app_sessionmaker, tenant_id=a.tenant_id, user_id=a.admin_id) as s:
+        row = (
+            await s.execute(
+                text(
+                    "select status, owner_id, lease_until > now() as leased from agent_runs "
+                    "where id = :r"
+                ),
+                {"r": first.run_id},
+            )
+        ).one()
+    assert (row.status, row.owner_id, row.leased) == ("running", "proc-a", True)
+    assert not await b_runner.claim_next()  # nothing for another executor to take
+    gate.set()
+    async for _ in events:
+        pass
+
+
+async def test_a_release_never_reopens_a_finished_run(
+    agent_deps,
+    app_sessionmaker,
+    pool,
+    two_tenants,  # type: ignore[no-untyped-def]  # noqa: F811
+) -> None:
+    """M11 review: a drain racing a run's finish handed the 'done' run back as 'queued'."""
+    a, _ = two_tenants
+    gate = asyncio.Event()
+    gate.set()
+    registry = slow_registry(gate, {"n": 0})
+    runner = AgentRunner(
+        replace(agent_deps, llm=Scripted(PLAN, CALL, reply("done"), ANSWER), registry=registry),
+        app_sessionmaker,
+        pool,
+        owner_id="proc-a",
+    )
+    async for ev in runner.start(who(a), "What was Apple's revenue in fiscal 2024?"):
+        run_id = ev.run_id
+    async with tenant_session(app_sessionmaker, tenant_id=a.tenant_id, user_id=a.admin_id) as s:
+        await s.execute(  # as if the drain's release ran just after the finish
+            text("update agent_runs set owner_id = 'proc-a' where id = :r"), {"r": run_id}
+        )
+    await runner._release_lease(run_id, "queued")
+    assert (await runner.status(who(a), run_id)) == "done"

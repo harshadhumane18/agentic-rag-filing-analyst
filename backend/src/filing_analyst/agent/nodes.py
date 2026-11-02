@@ -133,10 +133,13 @@ class TimeBudgetExhausted(Exception):
     """The run's deadline passed: nothing more is called (M11 11.3)."""
 
 
-def _deadline(state: AgentState, deps: AgentDeps) -> float:
-    """Wall-clock deadline of the run (started_at survives a resume)."""
+def _deadline(state: AgentState, deps: AgentDeps, *, gathering: bool = False) -> float:
+    """Wall-clock deadline of the run (started_at survives a resume). The gathering steps
+    (planning, tool rounds) stop earlier, leaving the answer step its share of the budget, so a
+    run that runs out of time answers from the evidence it has instead of abstaining."""
     started = float((state.get("usage") or {}).get("started_at") or time.time())
-    return started + deps.budgets.max_seconds
+    budget = deps.budgets.max_seconds
+    return started + budget - (min(15.0, 0.25 * budget) if gathering else 0.0)
 
 
 async def _within(deadline: float | None, call: Awaitable[Any]) -> Any:
@@ -353,7 +356,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             config,
             rewrite_request(state["question"], history),
             role="fast",
-            deadline=_deadline(state, deps),
+            deadline=_deadline(state, deps, gathering=True),
         )
         return parse_rewrite(resp.content, state["question"]), _spent(state, resp)
 
@@ -367,7 +370,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=400,
             reasoning_effort="low",
         )
-        deadline = _deadline(state, deps)
+        deadline = _deadline(state, deps, gathering=True)
         try:
             out, resps, _ = await structured(
                 lambda r: _chat(deps, config, r, deadline=deadline), req, PlanOut
@@ -406,7 +409,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             reasoning_effort="low",
         )
         try:
-            resp = await _chat(deps, config, req, deadline=_deadline(state, deps))
+            resp = await _chat(deps, config, req, deadline=_deadline(state, deps, gathering=True))
         except TimeBudgetExhausted:
             return {"route": "answer"}  # answer with the evidence gathered so far
         msg = Message(role="assistant", content=resp.content, tool_calls=resp.tool_calls or None)
@@ -432,7 +435,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         for c in run_now:
             await _emit(config, "tool_call", name=c.name, args=c.arguments)
         ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
-        deadline = _deadline(state, deps)
+        deadline = _deadline(state, deps, gathering=True)
 
         async def one(c: ToolCall) -> ToolResult:
             try:
@@ -484,7 +487,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             messages.append(
                 Message(role="tool", tool_call_id=c.id, content=content).model_dump(mode="json")
             )
-        if exceeded(deps.budgets, u, time.time()):
+        if exceeded(deps.budgets, u, time.time()) or time.time() >= deadline:
             route = "answer"  # out of budget: answer with what is verified, never replan
         elif calls and not found and not state.get("replanned"):
             route = "plan"

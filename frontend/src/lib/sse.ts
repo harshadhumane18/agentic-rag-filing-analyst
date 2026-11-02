@@ -84,6 +84,7 @@ export async function streamRun(
     // dropped mid-stream: fall through to backfill
   }
 
+  let quiet = 0; // polls in a row with nothing new: the backoff restarts when events arrive
   for (let i = 0; runId && !finished && i < maxPolls; i++) {
     const r = await fetch(`/api/v1/runs/${runId}/events?after=${lastSeq}`, { credentials: "include", signal });
     const fresh = r.ok ? ((await r.json()) as AgentEvent[]) : [];
@@ -93,7 +94,8 @@ export async function streamRun(
       const s = await fetch(`/api/v1/runs/${runId}`, { credentials: "include", signal });
       if (s.ok && !LIVE.has(((await s.json()) as { status: string }).status)) break; // ended or paused
     }
-    await sleep(backoffMs(i));
+    quiet = fresh.length > 0 ? 0 : quiet + 1;
+    await sleep(backoffMs(Math.max(0, quiet - 1)));
   }
   return { runId, conversationId, finished };
 }

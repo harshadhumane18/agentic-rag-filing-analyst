@@ -170,6 +170,11 @@ async def ask(
     try:
         first = await anext(events)  # run_started: the run exists, its id can go in a header
     except AtCapacity as exc:
+        if body.conversation_id is None:  # don't leave an empty conversation behind
+            async with principal_session(request, principal) as s:
+                await s.execute(
+                    text("delete from conversations where id = :i"), {"i": conversation}
+                )
         raise capacity_error(exc.code) from exc
     headers = {"X-Conversation-Id": str(conversation), "X-Run-Id": str(first.run_id)}
     return _stream(request, events, headers, first=first)

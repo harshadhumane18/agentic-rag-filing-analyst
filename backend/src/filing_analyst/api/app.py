@@ -59,6 +59,7 @@ def create_app(
             await app.state.run_executor.stop()  # hands live runs back for another process
             await app.state.agent_deps.calc.aclose()
             await pool.close()
+            await app.state.lease_engine.dispose()
         await llm.aclose()
         await app_engine.dispose()
         await probe_engine.dispose()
@@ -146,7 +147,18 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     )
     deps = build_agent_deps(settings, sessionmaker, llm, sec)
     app.state.agent_deps = deps
-    app.state.agent_runner = AgentRunner(deps, sessionmaker, pool, lease_s=settings.run_lease_s)
+    # claims and heartbeats on their own two connections (fa-leases), apart from the app pool
+    lease_engine = make_engine(
+        settings.db_app_url.get_secret_value(), pool_size=2, application_name="fa-leases"
+    )
+    app.state.lease_engine = lease_engine
+    app.state.agent_runner = AgentRunner(
+        deps,
+        sessionmaker,
+        pool,
+        lease_s=settings.run_lease_s,
+        lease_sm=make_sessionmaker(lease_engine),
+    )
     executor = RunExecutor(app.state.agent_runner)
     executor.start()  # picks up runs whose process died, and parks old orphans
     app.state.run_executor = executor

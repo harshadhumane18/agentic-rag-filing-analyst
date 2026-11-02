@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 from typing import Any
@@ -171,3 +172,18 @@ async def test_eval_mode_auto_rejects_without_an_approval_record(
 
 
 _ = uuid4
+
+
+async def test_two_admins_deciding_at_once_one_wins(
+    agent_deps: AgentDeps, app_sessionmaker: SM, two_tenants: tuple[TenantWorld, TenantWorld]
+) -> None:
+    """No row lock is held across the enqueue (M11 review): the conditional update decides."""
+    a, _ = two_tenants
+    _, events, _, _ = await ask(agent_deps, app_sessionmaker, principal(a))
+    (req,) = [p for k, p in events if k == "approval_required"]
+    got = await asyncio.gather(
+        decide(agent_deps, principal(a), req["approval_id"], approve=True),
+        decide(agent_deps, principal(a), req["approval_id"], approve=False),
+        return_exceptions=True,
+    )
+    assert sorted(type(g).__name__ for g in got) == ["Decision", "LookupError"]

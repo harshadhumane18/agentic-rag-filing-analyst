@@ -209,16 +209,22 @@ class LlmClient:
                 bucket = self._bucket(route)
                 if bucket is not None:
                     need = _estimate_tokens(req)
-                    wait = bucket.wait_for(need)
-                    if wait > MAX_QUOTA_WAIT_S:
+                    if bucket.wait_for(need) > MAX_QUOTA_WAIT_S:
+                        breaker.record_neutral()  # release a half-open trial we won't use
                         attempts.append((route.provider, route.model, ErrorKind.RATE_LIMITED))
                         await self._record(
                             rec(route, "error", attempt, kind=ErrorKind.RATE_LIMITED)
                         )
                         break
+                    # reserve before waiting: concurrent callers queue behind each other
+                    # instead of all waking up to the same refill
+                    wait = bucket.reserve(need)
                     if wait > 0:  # the quota says not yet: wait our turn rather than draw a 429
-                        await self._sleep(wait)
-                    bucket.take(need)
+                        try:
+                            await self._sleep(wait)
+                        except BaseException:  # cancelled while waiting (deadline, drain)
+                            breaker.record_neutral()
+                            raise
                 started = time.perf_counter()
                 with self._span(route, role, data_class) as span:
                     span.set_attribute("fa.cache_hit", False)
