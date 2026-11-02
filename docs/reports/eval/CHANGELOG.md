@@ -2,6 +2,40 @@
 
 Every published number, what it moved to, and why. Grader changes and system changes are listed separately, so a reader can tell "measured differently" from "works differently".
 
+## 2026-11-02: M11 context management (tokens per question)
+
+M11 Task 4 stubs old tool rounds in the prompt, reuses ids for repeated evidence and caps the
+prompt. This full agent run checks what that saves and that correctness holds. Same golden set,
+answer model (`qwen2.5:7b-instruct`, local GPU), judges and pins as the M9 run. No grader change.
+Run `9fd7ba9d` ([report](2026-11-02-full-agent-m11.md)), prompt version `3c1bea95e236`, against
+M9's `dc4b4d80`.
+
+| Metric | M9 (2026-11-01) | M11 (2026-11-02) |
+|---|---|---|
+| Tokens per question, mean | 10,047 | **9,030** (−10%) |
+| Tokens per question, median | 8,907 | 8,915 |
+| Input tokens per live model call | 2,477 | **1,841** (−26%) |
+| Correct (n=143) | 0.36 [0.28, 0.44] | 0.38 [0.30, 0.46] |
+| Numeric accuracy (n=82) | 0.26 [0.17, 0.36] | 0.28 [0.19, 0.39] |
+| Accuracy when answered | 0.53 (n=49) | 0.57 (n=51) |
+| Faithfulness (judged, n=58) | 0.91 [0.81, 0.96] | 0.88 [0.77, 0.94] |
+| Citation precision | 0.44 (n=51) | 0.38 (n=53) |
+| Abstention recall (n=27) | 0.93 | 0.93 |
+| Run errors | 1 (`comparison-012`) | 1 (the same) |
+
+**Reading:**
+- **The savings are in the long runs.** The mean falls 10% and the median doesn't move: short
+  runs have no old tool rounds to stub. Each prompt the model actually reads is a quarter shorter.
+- **Correctness held** (the plan's condition): every change is within one or two answers and well
+  inside the intervals. Faithfulness is two answers lower (51 of 58 vs 53) and citation precision a
+  few citations lower; neither is distinguishable from run-to-run noise at this n, and both are
+  watched in the next re-baseline.
+- **Latency isn't comparable between these runs.** The M9 run found most of its model calls in
+  the response cache (586 cache hits, 173 live calls). The new prompts miss it more often (499
+  hits, 328 live), and the run was resumed after the machine restarted overnight. The report's
+  latency line covers only the 13 questions with no cache hit. Per live call, the local model was
+  faster (6.6 to 7.7 s vs 8.2 s), as expected from shorter prompts.
+
 ## 2026-11-01: M9 re-baseline (correctness of answers and of measurement)
 
 Same golden set (v1, 143 questions), same answer model (`qwen2.5:7b-instruct`, local GPU) and same judges as 2026-10-27. Branch `m9-correctness`.
