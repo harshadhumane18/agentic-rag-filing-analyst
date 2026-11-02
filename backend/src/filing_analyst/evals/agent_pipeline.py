@@ -14,15 +14,29 @@ from langgraph.checkpoint.memory import InMemorySaver
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.graph import build_graph, run_config
 from filing_analyst.agent.prompts import prompt_version
-from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.agent.state import evidence_from_dict
 from filing_analyst.answers.schema import Answer, ChunkRef
 from filing_analyst.auth.principal import Principal
 from filing_analyst.evals.golden import Question
 from filing_analyst.evals.pipeline import PipelineOutput, RetrievedChunk, run_cost
+from filing_analyst.evals.trajectory import trajectory
 from filing_analyst.llm.config import Price
-from filing_analyst.llm.types import ChatResponse
+from filing_analyst.llm.protocols import ChatClient
+from filing_analyst.llm.types import ChatRequest, ChatResponse
 from filing_analyst.telemetry import get_tracer
+
+
+class _Counting:
+    """Every LLM call of one question, with its role (trajectory: model switches per role)."""
+
+    def __init__(self, inner: ChatClient) -> None:
+        self._inner = inner
+        self.calls: list[tuple[str, ChatResponse]] = []
+
+    async def chat(self, req: ChatRequest, *, role: str, **kw: Any) -> ChatResponse:
+        resp = await self._inner.chat(req, role=role, **kw)
+        self.calls.append((role, resp))
+        return resp
 
 
 class AgentPipeline:
@@ -45,15 +59,11 @@ class AgentPipeline:
 
     async def _run(
         self, q: Question, principal: Principal | None
-    ) -> tuple[dict[str, Any], list[ChatResponse]]:
-        calls: list[ChatResponse] = []
-
-        async def count(_: str, resp: ChatResponse) -> None:
-            calls.append(resp)
-
+    ) -> tuple[dict[str, Any], list[tuple[str, ChatResponse]]]:
+        counting = _Counting(self._deps.llm)
         deps = replace(
             self._deps,
-            llm=RecordingChatClient(self._deps.llm, count),
+            llm=counting,
             chat_kwargs=self.chat_kwargs,  # the runner pins models here
         )
         graph = build_graph(deps, InMemorySaver())
@@ -65,7 +75,7 @@ class AgentPipeline:
                 {"question": q.question, "history": [], "eval_mode": True},
                 run_config(str(uuid4()), None, principal, eval_mode=True),
             )
-        return out, calls
+        return out, counting.calls
 
     async def retrieve(self, q: Question, principal: Principal | None) -> list[RetrievedChunk]:
         out, _ = await self._run(q, principal)
@@ -73,7 +83,8 @@ class AgentPipeline:
 
     async def answer(self, q: Question, principal: Principal | None) -> PipelineOutput:
         started = time.perf_counter()
-        out, calls = await self._run(q, principal)
+        out, made = await self._run(q, principal)
+        calls = [r for _, r in made]
         usage = out.get("usage") or {}
         return PipelineOutput(
             answer=Answer.model_validate(out["answer"]),
@@ -83,6 +94,9 @@ class AgentPipeline:
             cost_usd=run_cost(self._prices, calls),
             latency_ms=int((time.perf_counter() - started) * 1000),
             cache_hits=sum(r.cached for r in calls),
+            trajectory=trajectory(
+                out.get("messages") or [], [(role, r.provider, r.model) for role, r in made], q
+            ),
         )
 
 

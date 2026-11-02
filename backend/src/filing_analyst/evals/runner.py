@@ -279,6 +279,7 @@ async def run_eval(
                     "retrieved": [str(i) for i in ids],
                     "cache_hits": out.cache_hits,
                     "cost_usd": None if out.cost_usd is None else str(out.cost_usd),
+                    "trajectory": out.trajectory,
                 }
                 scores, latency, tokens = asdict(sc), out.latency_ms, out.tokens
                 judged = {"primary": _verdict_json(primary), "secondary": _verdict_json(secondary)}

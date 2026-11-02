@@ -24,6 +24,7 @@ class PipelineOutput:
     cost_usd: Decimal | None
     latency_ms: int
     cache_hits: int = 0  # LLM calls served from the cache (their latency isn't representative)
+    trajectory: dict[str, Any] | None = None  # the agent's path (M12): tools, steps, switches
 
 
 def run_cost(prices: dict[str, Price], responses: list[ChatResponse]) -> Decimal | None:

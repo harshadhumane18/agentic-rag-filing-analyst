@@ -428,7 +428,7 @@ async def report(run_id: str) -> int:
                         text(
                             "select question_id, status, latency_ms, tokens, scores, "
                             "(output->>'cache_hits')::int as cache_hits, "
-                            "output->>'cost_usd' as cost_usd "
+                            "output->>'cost_usd' as cost_usd, output->'trajectory' as trajectory "
                             "from eval_results "
                             "where run_id = :r order by question_id"
                         ),

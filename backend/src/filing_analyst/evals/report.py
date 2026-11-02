@@ -4,6 +4,7 @@ import math
 from decimal import Decimal
 from typing import Any
 
+from filing_analyst.evals.trajectory import render_trajectories, summarise_trajectories
 from filing_analyst.llm.config import RouteConfig
 from filing_analyst.llm.families import same_family_judges
 
@@ -130,6 +131,18 @@ def render_report(
         ]
         if cal.get("disagreements"):
             lines.append(f"- Judge disagreements: {', '.join(cal['disagreements'])}")
+    trajectories = summarise_trajectories(results)
+    if trajectories:
+        lines += [
+            "",
+            "## Trajectory",
+            "",
+            "The path the agent took: whether its first tool fits the question type, tool calls "
+            "beyond the fewest an answer needs, identical calls repeated, and model switches "
+            "within a role (a fallback mid-run).",
+            "",
+            render_trajectories(trajectories).rstrip("\n"),
+        ]
     wrong = sorted(
         r["question_id"]
         for r in results
