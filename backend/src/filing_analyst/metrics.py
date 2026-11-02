@@ -45,6 +45,12 @@ LLM_SWITCHES = Counter(
     ["role"],
     registry=REGISTRY,
 )
+ANSWER_FEEDBACK = Counter(
+    "fa_answer_feedback",
+    "Votes on answers (M12 12.7)",
+    ["rating", "reason"],
+    registry=REGISTRY,
+)
 GUARD_BLOCKS = Counter(
     "fa_guard_blocks", "Questions refused by a guard", ["reason"], registry=REGISTRY
 )

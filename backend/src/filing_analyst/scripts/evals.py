@@ -14,6 +14,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   followups [--model PROVIDER/MODEL]      M7 follow-up rewriting eval (markdown to stdout)
   nli-calibrate [--build] [--model P/M]   NLI threshold calibration (markdown to stdout)
   failures --run-id ID                    failure analysis of a run (markdown to stdout)
+  golden-candidates --team SLUG [--out P] thumbs-down answers of one team, as drafts (operator)
   crosscheck [--golden v2]                numeric gold inputs vs the printed filing tables
   handcheck --run-id ID [--n 40]          a blank worksheet for the owner's hand check
   compare --a RUN --b RUN [--metrics M,...] [--by-type]
@@ -692,6 +693,44 @@ async def handcheck_cmd(run_id: str, n: int) -> int:
     return 0
 
 
+async def golden_candidates_cmd(team: str, out: Path | None) -> int:
+    """Thumbs-down answers of one named team, as drafts for a person to turn into golden
+    questions. They are the team's private data: written outside the repo by default, never
+    into evals/golden/, and only when an operator runs this for that team."""
+    import json
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    path = out or s.data_dir / "golden-candidates" / f"{team}.jsonl"
+    if GOLDEN_ROOT.resolve() in path.resolve().parents:
+        sys.exit("candidates are drafts: write them outside evals/golden/")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
+            rows = (
+                await ses.execute(text("select * from agent.feedback_export(:t)"), {"t": team})
+            ).all()
+    finally:
+        await engine.dispose()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        for r in rows:
+            draft = {
+                "source": "feedback",
+                "team": team,
+                "run_id": str(r.run_id),
+                "question": r.question,
+                "answer_markdown": (r.answer or {}).get("answer_markdown"),
+                "reason": r.reason,
+                "note": r.note,
+                "rated_at": r.created_at.isoformat(),
+            }
+            f.write(json.dumps(draft) + "\n")
+    print(f"wrote {len(rows)} candidate(s) for {team} to {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="filing_analyst.scripts.evals")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -721,6 +760,9 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--rows", help="comma-separated row ids, e.g. 1,2,3,4a (default: all)")
     rep = sub.add_parser("report")
     rep.add_argument("--run-id", required=True)
+    gc = sub.add_parser("golden-candidates")
+    gc.add_argument("--team", required=True, help="team slug")
+    gc.add_argument("--out", type=Path, help="JSONL path (default: <data dir>/golden-candidates)")
     cc = sub.add_parser("crosscheck")
     cc.add_argument("--golden", default="v2")
     cc.add_argument("--strategy", default="section_tables")
@@ -769,6 +811,8 @@ def main() -> None:
         sys.exit(asyncio.run(followups_cmd(args.model)))
     if args.cmd == "nli-calibrate":
         sys.exit(asyncio.run(nli_calibrate_cmd(args.build, args.model)))
+    if args.cmd == "golden-candidates":
+        sys.exit(asyncio.run(golden_candidates_cmd(args.team, args.out)))
     if args.cmd == "crosscheck":
         sys.exit(asyncio.run(crosscheck_cmd(args.golden, args.strategy)))
     if args.cmd == "handcheck":

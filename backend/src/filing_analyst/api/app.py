@@ -22,6 +22,7 @@ from filing_analyst.config import Settings, get_settings
 from filing_analyst.conversations import router as conversations_router
 from filing_analyst.db.engine import make_engine, make_sessionmaker
 from filing_analyst.evals import review_router
+from filing_analyst.feedback import router as feedback_router
 from filing_analyst.jobs import router as jobs_router
 from filing_analyst.llm.client import build_llm_client
 from filing_analyst.logging import configure_logging
@@ -95,6 +96,7 @@ def create_app(
     app.include_router(teams_router.router)
     app.include_router(teams_router.team_router)
     app.include_router(notifications_router.router)
+    app.include_router(feedback_router.router)
     app.include_router(review_router.router)
     app.include_router(memory_router.router)
     mcp = build_mcp(app)

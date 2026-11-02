@@ -96,7 +96,7 @@ function PastReply({ entry, onCite, onResume }: { entry: Entry; onCite: (r: Evid
     queryFn: () => api<Run>(`/api/v1/runs/${entry.runId}`),
     enabled: !!entry.runId,
   });
-  if (run.data?.answer) return <AnswerView answer={run.data.answer} onCite={onCite} />;
+  if (run.data?.answer) return <AnswerView answer={run.data.answer} onCite={onCite} runId={entry.runId} />;
   if (entry.reply) {
     return (
       <div className="filing-prose">
@@ -212,7 +212,7 @@ export default function ChatPage() {
                 <ApprovalCard event={approval} onDecided={(approved, jobId) => run(`/api/v1/runs/${runId}/resume`, { approved, job_id: jobId }, true)} />
               )}
               {suggestion && suggestion.type === "memory_suggested" && <MemoryCard content={suggestion.content} />}
-              {answer && answer.type === "answer" && <AnswerView answer={answer.answer} onCite={setSource} />}
+              {answer && answer.type === "answer" && <AnswerView answer={answer.answer} onCite={setSource} runId={answer.run_id} />}
               {abstain && abstain.type === "abstain" && !answer && !suggestion && (
                 <AnswerView
                   answer={{ answer_markdown: outcome(abstain.reason).text, claims: [], confidence: 0, abstained: true, abstain_reason: abstain.reason, as_of: null }}
