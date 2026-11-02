@@ -66,3 +66,13 @@ How this would run beyond a laptop. This is documentation only: the repository s
 ## Client addresses (M10)
 
 Put a reverse proxy (Caddy, nginx, a cloud load balancer) in front of the web container that appends the client address to `X-Forwarded-For`. The API believes that header only from `FA_TRUSTED_PROXIES` (default: private ranges). It uses the address for the sign-in limits and the audit log.
+
+## Upgrading to M11 (run leases)
+
+Stop every pre-M11 API process before starting M11 ones; don't roll across this version. Old
+processes drive runs without a lease, and a new process's executor treats a `running` run with
+no lease as orphaned and takes it over, so the run would be driven twice. The order is: stop
+the old processes, apply migrations 0021–0027, start the new ones. (Applying 0024 under old
+processes is unsafe too: its 30 s idle-in-transaction limit would cut the old code's
+conversation summary, which held a transaction across an LLM call.) Runs interrupted by the
+stop are picked up automatically if they are less than an hour old.

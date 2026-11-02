@@ -30,7 +30,7 @@ from filing_analyst.agent.state import (
     usage_of,
 )
 from filing_analyst.agent.tools.facts import Metric
-from filing_analyst.agent.tools.registry import ToolContext
+from filing_analyst.agent.tools.registry import ToolContext, ToolResult
 from filing_analyst.agent.verify import verify_answer
 from filing_analyst.answers.schema import Answer, CalcRef, ChunkRef, Claim, FactRefModel
 from filing_analyst.auth.principal import Principal
@@ -54,6 +54,11 @@ OUTCOME_MESSAGES = {
     "ingestion_started": "Ingestion has started. Ask again once it finishes and I'll answer "
     "from the new filings.",
     "ingestion_not_approved": "Adding that company wasn't approved, so I can't answer about it.",
+    "invalid_output": "The model's answer couldn't be read, even after a retry. Please ask again.",
+    "truncated_output": "The model's answer was cut off, even after a retry. Please ask a "
+    "narrower question.",
+    "time_budget_exhausted": "This question took longer than the time limit, so I stopped "
+    "rather than give an unverified answer. Try a narrower question.",
     "memory_suggested": "I can remember that for you. Confirm below to save it; I only keep "
     "what you confirm, and you can delete it any time on the Memory page.",
 }
@@ -124,19 +129,57 @@ def _principal(config: RunnableConfig) -> Principal | None:
     return _cfg(config).get("principal")
 
 
+class TimeBudgetExhausted(Exception):
+    """The run's deadline passed: nothing more is called (M11 11.3)."""
+
+
+def _deadline(state: AgentState, deps: AgentDeps, *, gathering: bool = False) -> float:
+    """Wall-clock deadline of the run (started_at survives a resume). The gathering steps
+    (planning, tool rounds) stop earlier, leaving the answer step its share of the budget, so a
+    run that runs out of time answers from the evidence it has instead of abstaining."""
+    started = float((state.get("usage") or {}).get("started_at") or time.time())
+    budget = deps.budgets.max_seconds
+    return started + budget - (min(15.0, 0.25 * budget) if gathering else 0.0)
+
+
+async def _within(deadline: float | None, call: Awaitable[Any]) -> Any:
+    """Await `call` with only the time left before `deadline`; LLM retries and fallbacks inside
+    it are cut off too, so a hung provider can't outlive the run's budget."""
+    if deadline is None:
+        return await call
+    remaining = deadline - time.time()
+    if remaining <= 0:
+        if asyncio.iscoroutine(call):
+            call.close()
+        raise TimeBudgetExhausted
+    try:
+        async with asyncio.timeout(remaining):
+            return await call
+    except TimeoutError as exc:
+        raise TimeBudgetExhausted from exc
+
+
 async def _chat(
-    deps: AgentDeps, config: RunnableConfig, req: ChatRequest, role: str = "reasoning"
+    deps: AgentDeps,
+    config: RunnableConfig,
+    req: ChatRequest,
+    role: str = "reasoning",
+    deadline: float | None = None,
 ) -> ChatResponse:
     principal = _principal(config)
-    return await deps.llm.chat(
-        req,
-        role=role,
-        # a question asked inside a team may carry private context
-        data_class=DataClass.PRIVATE if principal else DataClass.PUBLIC,
-        tenant_id=principal.tenant_id if principal else None,
-        request_id=_cfg(config).get("thread_id"),  # ties llm_calls accounting to the run
-        **deps.chat_kwargs,
+    resp: ChatResponse = await _within(
+        deadline,
+        deps.llm.chat(
+            req,
+            role=role,
+            # a question asked inside a team may carry private context
+            data_class=DataClass.PRIVATE if principal else DataClass.PUBLIC,
+            tenant_id=principal.tenant_id if principal else None,
+            request_id=_cfg(config).get("thread_id"),  # ties llm_calls accounting to the run
+            **deps.chat_kwargs,
+        ),
     )
+    return resp
 
 
 def _spent(state: AgentState, *responses: ChatResponse) -> dict[str, float]:
@@ -156,6 +199,14 @@ def _json(content: str | None) -> dict[str, Any] | None:
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
+
+
+def _memory_block(memories: list[str]) -> str:
+    """Saved preferences for the answer step (escaped, untrusted, like everything else)."""
+    if not memories:
+        return ""
+    saved = "\n".join(f"<memory>{html.escape(m, quote=False)}</memory>" for m in memories)
+    return f"{MEMORY_NOTE}\n{saved}\n\n"
 
 
 def render_turns(turns: list[dict[str, str]]) -> str:
@@ -196,6 +247,49 @@ def _render_evidence(evidence: list[Evidence]) -> str:
     )
 
 
+_EVIDENCE_ID = re.compile(r'<evidence id="(E\d+)"')
+
+
+def _tokens(messages: list[dict[str, Any]]) -> int:
+    return sum(len(m.get("content") or "") for m in messages) // 4 + 1
+
+
+def _stub(m: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    content = m.get("content") or ""
+    ids = _EVIDENCE_ID.findall(content) + re.findall(r"\b(E\d+) \(already gathered\)", content)
+    head = content.split("\n", 1)[0][:120]
+    name = names.get(m.get("tool_call_id") or "", "tool")
+    stub = f"[{name}: {head}; evidence {', '.join(ids) or 'none'} (full text kept as evidence)]"
+    return {**m, "content": stub}
+
+
+def compact_messages(messages: list[dict[str, Any]], max_tokens: int) -> list[dict[str, Any]]:
+    """The act transcript without old tool payloads (M11): results before the latest tool round
+    become one-line stubs naming their evidence ids (the full text stays in the evidence, which
+    the answer step reads). If the prompt is still over max_tokens, the latest round too."""
+    names = {
+        tc["id"]: tc["name"]
+        for m in messages
+        if m.get("role") == "assistant"
+        for tc in (m.get("tool_calls") or [])
+    }
+    last_round = max(
+        (i for i, m in enumerate(messages) if m.get("role") == "assistant" and m.get("tool_calls")),
+        default=len(messages),
+    )
+    out = [
+        _stub(m, names) if m.get("role") == "tool" and i < last_round else m
+        for i, m in enumerate(messages)
+    ]
+    if _tokens(out) > max_tokens:
+        out = [_stub(m, names) if m.get("role") == "tool" else m for m in out]
+    return out
+
+
+def _identity(ref: ChunkRef | FactRefModel | CalcRef) -> str:
+    return _key(ref)
+
+
 def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, Any]]]]:
     async def input_guard(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         question = state["question"]
@@ -231,8 +325,11 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         history = render_turns(turns)
         question, update = state["question"], {}
         if history:
-            question, spent = await _rewrite(state, config, history)
-            update["usage"] = spent
+            try:
+                question, spent = await _rewrite(state, config, history)
+                update["usage"] = spent
+            except TimeBudgetExhausted:
+                pass  # out of time: plan from the question as asked
         principal = _principal(config)
         memories: list[str] = []
         if deps.memories is not None and principal is not None and not state.get("eval_mode"):
@@ -248,13 +345,19 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             Message(role="system", content=ACT_SYSTEM).model_dump(mode="json"),
             Message(role="user", content=user).model_dump(mode="json"),
         ]
-        return {**update, "messages": messages, "standalone": question}
+        return {**update, "messages": messages, "standalone": question, "memories": memories}
 
     async def _rewrite(
         state: AgentState, config: RunnableConfig, history: str
     ) -> tuple[str, dict[str, float]]:
         """The follow-up as a standalone question; the original if the rewrite is unusable."""
-        resp = await _chat(deps, config, rewrite_request(state["question"], history), role="fast")
+        resp = await _chat(
+            deps,
+            config,
+            rewrite_request(state["question"], history),
+            role="fast",
+            deadline=_deadline(state, deps, gathering=True),
+        )
         return parse_rewrite(resp.content, state["question"]), _spent(state, resp)
 
     async def plan(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -267,7 +370,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=400,
             reasoning_effort="low",
         )
-        out, resps, _ = await structured(lambda r: _chat(deps, config, r), req, PlanOut)
+        deadline = _deadline(state, deps, gathering=True)
+        try:
+            out, resps, _ = await structured(
+                lambda r: _chat(deps, config, r, deadline=deadline), req, PlanOut
+            )
+        except TimeBudgetExhausted:
+            return {"abstain_reason": "time_budget_exhausted"}
         steps = (out.steps if out else [])[:5] or ["Search the filings"]
         update: dict[str, Any] = {"plan": steps, "usage": _spent(state, *resps)}
         for name in (out.companies if out else [])[:4]:
@@ -291,14 +400,18 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
     async def act(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         if exceeded(deps.budgets, usage_of(state), time.time()):
             return {"route": "answer"}
+        transcript = compact_messages(state["messages"], deps.max_prompt_tokens)
         req = ChatRequest(
-            messages=[Message.model_validate(m) for m in state["messages"]],
+            messages=[Message.model_validate(m) for m in transcript],
             tools=deps.registry.specs(),
             tool_choice="auto",
             max_tokens=800,
             reasoning_effort="low",
         )
-        resp = await _chat(deps, config, req)
+        try:
+            resp = await _chat(deps, config, req, deadline=_deadline(state, deps, gathering=True))
+        except TimeBudgetExhausted:
+            return {"route": "answer"}  # answer with the evidence gathered so far
         msg = Message(role="assistant", content=resp.content, tool_calls=resp.tool_calls or None)
         return {
             "messages": [*state["messages"], msg.model_dump(mode="json")],
@@ -312,21 +425,49 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         u = usage_of(state)
         messages = list(state["messages"])
         found = False
+        if any(deps.registry.has(c.name) and deps.registry.get(c.name).side_effect for c in calls):
+            side = next(c for c in calls if deps.registry.get(c.name).side_effect)
+            return {"pending": side.model_dump(mode="json"), "route": "approval"}
+        known = {_identity(e.ref): e.id for e in evidence}
+        allowed = max(0, deps.budgets.max_steps - u.steps)
+        out_of_time = exceeded(deps.budgets, u, time.time()) == "time"
+        run_now = [] if out_of_time else calls[:allowed]
+        for c in run_now:
+            await _emit(config, "tool_call", name=c.name, args=c.arguments)
+        ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
+        deadline = _deadline(state, deps, gathering=True)
+
+        async def one(c: ToolCall) -> ToolResult:
+            try:
+                r: ToolResult = await _within(
+                    deadline, deps.registry.call(c.name, c.arguments, ctx)
+                )
+                return r
+            except TimeBudgetExhausted:
+                return ToolResult(False, "", error="the time budget ran out")
+
+        # read-only tools in one round run concurrently; results are reported in call order
+        results = dict(
+            zip([c.id for c in run_now], await asyncio.gather(*map(one, run_now)), strict=True)
+        )
         for c in calls:
-            if deps.registry.has(c.name) and deps.registry.get(c.name).side_effect:
-                return {"pending": c.model_dump(mode="json"), "route": "approval"}
-            if exceeded(deps.budgets, u, time.time()) in ("steps", "time"):  # tokens: LLM-only
+            if c.id not in results:  # tokens: LLM-only
                 content = "Budget exhausted: no more tool calls. Answer with what you have."
             else:
-                await _emit(config, "tool_call", name=c.name, args=c.arguments)
-                ctx = ToolContext(_principal(config), {e.id: e for e in evidence}, deps)
-                result = await deps.registry.call(c.name, c.arguments, ctx)
-                new = [
-                    Evidence(f"E{len(evidence) + i + 1}", e.ref, e.text, e.source_kind)
-                    for i, e in enumerate(result.evidence)
-                ]
+                result = results[c.id]
+                ids: list[str] = []
+                new: list[Evidence] = []
+                for e in result.evidence:
+                    k = _identity(e.ref)
+                    if k in known:  # the same fact or passage again: reuse its id, don't copy it
+                        ids.append(known[k])
+                        continue
+                    ev = Evidence(f"E{len(evidence) + len(new) + 1}", e.ref, e.text, e.source_kind)
+                    known[k] = ev.id
+                    new.append(ev)
+                    ids.append(ev.id)
                 evidence += new
-                found = found or bool(new)
+                found = found or bool(ids)
                 u = Usage(u.steps + 1, u.tokens, u.started_at)
                 await _emit(
                     config,
@@ -334,17 +475,19 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
                     name=c.name,
                     ok=result.ok,
                     summary=result.summary or (result.error or ""),
-                    evidence_ids=[e.id for e in new],
+                    evidence_ids=ids,
                 )
+                reused = [i for i in ids if i not in {e.id for e in new}]
+                again = "".join(f"\n{i} (already gathered)" for i in reused)
                 content = (
-                    f"{result.summary}\n{_render_evidence(new)}"
+                    f"{result.summary}\n{_render_evidence(new)}{again}"
                     if result.ok
                     else f"Tool error: {result.error}"
                 )
             messages.append(
                 Message(role="tool", tool_call_id=c.id, content=content).model_dump(mode="json")
             )
-        if exceeded(deps.budgets, u, time.time()):
+        if exceeded(deps.budgets, u, time.time()) or time.time() >= deadline:
             route = "answer"  # out of budget: answer with what is verified, never replan
         elif calls and not found and not state.get("replanned"):
             route = "plan"
@@ -370,7 +513,8 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
                 Message(role="system", content=ANSWER_SYSTEM),
                 Message(
                     role="user",
-                    content=f"Evidence:\n{_render_evidence(evidence)}\n\n"
+                    content=_memory_block(state.get("memories") or [])
+                    + f"Evidence:\n{_render_evidence(evidence)}\n\n"
                     f"Question: {state.get('standalone') or state['question']}",
                 ),
             ],
@@ -378,7 +522,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
             max_tokens=1_000,
             reasoning_effort="low",
         )
-        out, resps, failure = await structured(lambda r: _chat(deps, config, r), req, DraftOut)
+        deadline = _deadline(state, deps)
+        try:
+            out, resps, failure = await structured(
+                lambda r: _chat(deps, config, r, deadline=deadline), req, DraftOut
+            )
+        except TimeBudgetExhausted:
+            return {"abstain_reason": "time_budget_exhausted"}
         spent = _spent(state, *resps)
         if out is None:
             return {"abstain_reason": failure, "usage": spent}
@@ -424,6 +574,11 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         )
         if result.answer.abstained:
             return {"abstain_reason": result.answer.abstain_reason}
+        for i, c in enumerate(result.answer.claims):
+            if c.verified:  # the same output check as the answer: no PII echoed from a passage
+                await _emit(
+                    config, "claim", index=i, text=check_output(c.text)[0], claim_kind=c.kind
+                )
         return {"draft": result.answer.model_dump(mode="json")}
 
     async def respond(state: AgentState, config: RunnableConfig) -> dict[str, Any]:

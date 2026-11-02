@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from decimal import Decimal
 from typing import Protocol
@@ -17,7 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from filing_analyst.config import Settings
 from filing_analyst.llm.accounting import CallRecord, CallRecorder, cost_usd
 from filing_analyst.llm.cache import LlmCache, cache_key
-from filing_analyst.llm.config import LlmConfig, RouteConfig, available_providers, load_llm_config
+from filing_analyst.llm.config import (
+    Limit,
+    LlmConfig,
+    RouteConfig,
+    available_providers,
+    load_llm_config,
+)
 from filing_analyst.llm.errors import (
     RETRYABLE,
     AllProvidersFailedError,
@@ -27,13 +34,19 @@ from filing_analyst.llm.errors import (
     ProviderError,
 )
 from filing_analyst.llm.provider import OpenAICompatProvider
-from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay
+from filing_analyst.llm.resilience import CircuitBreaker, TokenBucket, backoff_delay
 from filing_analyst.llm.routing import resolve_routes
+from filing_analyst.llm.switches import ProviderSwitches
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass
-from filing_analyst.metrics import LLM_FALLBACKS, observe_llm
+from filing_analyst.metrics import LLM_FALLBACKS, LLM_SWITCHES, observe_llm
 from filing_analyst.telemetry import get_tracer
 
 log = logging.getLogger(__name__)
+
+# Only these say the model is down; a 429, a malformed reply or a cancelled call do not (M11).
+OUTAGES = frozenset({ErrorKind.SERVER, ErrorKind.TIMEOUT, ErrorKind.CONNECTION})
+_STICKY_MAX = 4096  # runs remembered for model stickiness
+MAX_QUOTA_WAIT_S = 120.0  # past this, a model's own quota sends the call to the next route
 
 
 class ResponseCache(Protocol):
@@ -57,16 +70,62 @@ class LlmClient:
         cache_enabled: bool,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        disabled_providers: Callable[[], Awaitable[set[str]]] | None = None,
     ) -> None:
         self._cfg, self._providers = cfg, dict(providers)
         self._cache, self._recorder = cache, recorder
         self._max_wait, self._cache_enabled = max_retry_wait_s, cache_enabled
-        self._sleep = sleep
-        self._breakers = {name: CircuitBreaker(clock=clock) for name in self._providers}
+        self._sleep, self._clock = sleep, clock
+        self._disabled = disabled_providers
+        self._breakers: dict[tuple[str, str], CircuitBreaker] = {}
+        self._buckets: dict[str, TokenBucket | None] = {}
+        # (request_id, role) -> the route a run switched to; it stays there for the rest of
+        # the run, so one answer isn't stitched together from two models
+        self._sticky: OrderedDict[tuple[str, str], RouteConfig] = OrderedDict()
+
+    def _breaker(self, provider: str, model: str) -> CircuitBreaker:
+        """One per (provider, model): a failing model doesn't take its siblings down with it."""
+        b = self._breakers.get((provider, model))
+        if b is None:
+            b = self._breakers[(provider, model)] = CircuitBreaker(clock=self._clock)
+        return b
+
+    def _bucket(self, route: RouteConfig) -> TokenBucket | None:
+        key = f"{route.provider}/{route.model}"
+        if key not in self._buckets:
+            raw = self._cfg.limits.get(key)
+            lim = Limit.model_validate(raw) if raw is not None else None
+            self._buckets[key] = (
+                TokenBucket(lim.requests_per_min, lim.tokens_per_min, clock=self._clock)
+                if lim and (lim.requests_per_min or lim.tokens_per_min)
+                else None
+            )
+        return self._buckets[key]
+
+    async def _switched_off(self) -> set[str]:
+        if self._disabled is None:
+            return set()
+        try:
+            return await self._disabled()
+        except Exception:  # the switch is an operator tool; its outage must not stop answers
+            log.warning("could not read the LLM provider kill switch", exc_info=True)
+            return set()
 
     async def aclose(self) -> None:
         for p in self._providers.values():
             await p.aclose()
+
+    async def health(self) -> tuple[dict[str, str], set[str]]:
+        """Each configured route's breaker state ("closed", "open", "half_open", or
+        "unconfigured" without an API key), and the providers switched off, for /health/deps."""
+        routes = {(r.provider, r.model) for rs in self._cfg.roles.values() for r in rs}
+        states: dict[str, str] = {}
+        for p, m in sorted(routes):
+            b = self._breakers.get((p, m))
+            states[f"{p}/{m}"] = (
+                b.state if b else "closed" if p in self._providers else "unconfigured"
+            )
+        return states, await self._switched_off()
 
     async def chat(
         self,
@@ -88,6 +147,13 @@ class LlmClient:
             routes = [pin]
         else:
             routes = resolve_routes(self._cfg, role, data_class, set(self._providers))
+        off = await self._switched_off()
+        routes = [r for r in routes if r.provider not in off]
+        natural = routes[0] if routes else None
+        sticky_key = (request_id, role) if request_id and pin is None else None
+        stuck = self._sticky.get(sticky_key) if sticky_key else None
+        if stuck is not None and stuck in routes:
+            routes = [stuck, *(r for r in routes if r != stuck)]
         use_cache = (
             data_class is DataClass.PUBLIC and self._cache_enabled and self._cache is not None
         )
@@ -130,7 +196,7 @@ class LlmClient:
                     await self._record(rec(route, "cache_hit", 0, resp=hit, cost=Decimal(0)))
                     return hit
 
-            breaker = self._breakers[route.provider]
+            breaker = self._breaker(route.provider, route.model)
             if not breaker.allow():
                 attempts.append((route.provider, route.model, None))
                 await self._record(rec(route, "error", 0))
@@ -140,6 +206,25 @@ class LlmClient:
             for attempt in range(max_attempts):
                 if attempt > 0 and not breaker.allow():
                     break
+                bucket = self._bucket(route)
+                if bucket is not None:
+                    need = _estimate_tokens(req)
+                    if bucket.wait_for(need) > MAX_QUOTA_WAIT_S:
+                        breaker.record_neutral()  # release a half-open trial we won't use
+                        attempts.append((route.provider, route.model, ErrorKind.RATE_LIMITED))
+                        await self._record(
+                            rec(route, "error", attempt, kind=ErrorKind.RATE_LIMITED)
+                        )
+                        break
+                    # reserve before waiting: concurrent callers queue behind each other
+                    # instead of all waking up to the same refill
+                    wait = bucket.reserve(need)
+                    if wait > 0:  # the quota says not yet: wait our turn rather than draw a 429
+                        try:
+                            await self._sleep(wait)
+                        except BaseException:  # cancelled while waiting (deadline, drain)
+                            breaker.record_neutral()
+                            raise
                 started = time.perf_counter()
                 with self._span(route, role, data_class) as span:
                     span.set_attribute("fa.cache_hit", False)
@@ -147,9 +232,9 @@ class LlmClient:
                         resp = await self._providers[route.provider].chat(route.model, req)
                     except BaseException as exc:
                         if not isinstance(exc, ProviderError):
-                            # Unexpected error or cancellation: still release the breaker's
-                            # half-open trial, or the provider would be skipped forever.
-                            breaker.record_failure()
+                            # Cancellation or a bug of ours: not the model's fault, but still
+                            # release a half-open trial, or the model would be skipped forever.
+                            breaker.record_neutral()
                             raise
 
                         span.set_attribute("error.type", exc.kind.value)
@@ -165,18 +250,22 @@ class LlmClient:
 
                 if error is None:
                     breaker.record_success()
+                    if bucket is not None and resp.rate_limit is not None:
+                        bucket.observe(*resp.rate_limit)
+                    if sticky_key is not None:
+                        self._stick(sticky_key, route, natural, stuck, role)
                     cost = cost_usd(self._cfg.prices, route.provider, route.model, resp.usage)
                     await self._record(rec(route, "ok", attempt, resp=resp, cost=cost))
-                    if route is not routes[0]:
+                    if route != natural:
                         LLM_FALLBACKS.labels(role).inc()
                     if key is not None:
                         await self._cache_put(key, resp)
                     return resp
 
-                if error.kind is ErrorKind.RATE_LIMITED:
-                    breaker.record_throttled()  # backoff handles 429s; they aren't outages
-                else:
+                if error.kind in OUTAGES:
                     breaker.record_failure()
+                else:  # 429s are handled by backoff; bad output is the request's problem
+                    breaker.record_neutral()
                 attempts.append((route.provider, route.model, error.kind))
                 await self._record(
                     rec(
@@ -204,6 +293,31 @@ class LlmClient:
             raise PinnedRouteUnavailableError(attempts)
         raise AllProvidersFailedError(attempts)
 
+    def _stick(
+        self,
+        key: tuple[str, str],
+        route: RouteConfig,
+        natural: RouteConfig | None,
+        stuck: RouteConfig | None,
+        role: str,
+    ) -> None:
+        if route == natural:
+            self._sticky.pop(key, None)
+            return
+        if route != stuck:
+            LLM_SWITCHES.labels(role).inc()
+            log.info(
+                "run %s (%s) switched to %s/%s; it stays there",
+                key[0],
+                role,
+                route.provider,
+                route.model,
+            )
+        self._sticky[key] = route
+        self._sticky.move_to_end(key)
+        while len(self._sticky) > _STICKY_MAX:
+            self._sticky.popitem(last=False)
+
     def _span(self, route: RouteConfig, role: str, data_class: DataClass) -> "_SpanCtx":
         return _SpanCtx(route, role, data_class)
 
@@ -229,6 +343,12 @@ class LlmClient:
             await self._recorder.record(record)
         except Exception:  # accounting must never break a user request
             log.warning("failed to record LLM call accounting", exc_info=True)
+
+
+def _estimate_tokens(req: ChatRequest) -> int:
+    """Rough prompt + reply size for the token bucket (~4 characters a token)."""
+    chars = sum(len(m.content or "") for m in req.messages)
+    return chars // 4 + (req.max_tokens or 512)
 
 
 class _SpanCtx:
@@ -279,4 +399,5 @@ def build_llm_client(
         recorder=CallRecorder(sm),
         max_retry_wait_s=settings.llm_max_retry_wait_s,
         cache_enabled=settings.llm_cache_enabled,
+        disabled_providers=ProviderSwitches(sm).disabled,
     )

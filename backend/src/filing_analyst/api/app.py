@@ -40,7 +40,11 @@ def create_app(
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     provider = setup_telemetry(settings, exporter=span_exporter)
-    app_engine = make_engine(settings.db_app_url.get_secret_value())
+    app_engine = make_engine(settings.db_app_url.get_secret_value(), application_name="fa-api")
+    # readiness has its own connection: a saturated app pool must not fail the probe (M11)
+    probe_engine = make_engine(
+        settings.db_app_url.get_secret_value(), pool_size=1, application_name="fa-probe"
+    )
     sessionmaker = make_sessionmaker(app_engine)
     llm = build_llm_client(settings, sessionmaker)
 
@@ -52,14 +56,18 @@ def create_app(
         async with app.state.mcp.session_manager.run():
             yield
         if pool is not None:
+            await app.state.run_executor.stop()  # hands live runs back for another process
             await app.state.agent_deps.calc.aclose()
             await pool.close()
+            await app.state.lease_engine.dispose()
         await llm.aclose()
         await app_engine.dispose()
+        await probe_engine.dispose()
 
     app = FastAPI(title="Filing Analyst API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.app_engine = app_engine
+    app.state.probe_engine = probe_engine
     app.state.sessionmaker = sessionmaker
     app.state.llm = llm  # used from M4 onwards
     install_error_handlers(app)
@@ -112,14 +120,20 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     from psycopg.rows import dict_row
     from psycopg_pool import AsyncConnectionPool
 
+    from filing_analyst.agent.executor import RunExecutor
     from filing_analyst.agent.factory import build_agent_deps
     from filing_analyst.agent.runner import AgentRunner, reset_connection
     from filing_analyst.sec.client import EdgarClient
 
     url = settings.db_app_url.get_secret_value().replace("postgresql+psycopg://", "postgresql://")
+    # one connection per run being driven (its checkpointer holds it), plus a little slack;
+    # the default (4) silently capped concurrent runs and made the 5th wait 30 s (M11)
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
         url,
-        kwargs={"autocommit": True, "row_factory": dict_row},
+        min_size=2,
+        max_size=settings.max_concurrent_runs + 2,
+        timeout=10,
+        kwargs={"autocommit": True, "row_factory": dict_row, "application_name": "fa-runs"},
         reset=reset_connection,
         open=False,
     )
@@ -133,6 +147,19 @@ async def _start_agent(app: FastAPI, settings: Settings, sessionmaker: Any, llm:
     )
     deps = build_agent_deps(settings, sessionmaker, llm, sec)
     app.state.agent_deps = deps
-    app.state.agent_runner = AgentRunner(deps, sessionmaker, pool)
-    await app.state.agent_runner.sweep(settings.agent_max_seconds * 2)
+    # claims and heartbeats on their own two connections (fa-leases), apart from the app pool
+    lease_engine = make_engine(
+        settings.db_app_url.get_secret_value(), pool_size=2, application_name="fa-leases"
+    )
+    app.state.lease_engine = lease_engine
+    app.state.agent_runner = AgentRunner(
+        deps,
+        sessionmaker,
+        pool,
+        lease_s=settings.run_lease_s,
+        lease_sm=make_sessionmaker(lease_engine),
+    )
+    executor = RunExecutor(app.state.agent_runner)
+    executor.start()  # picks up runs whose process died, and parks old orphans
+    app.state.run_executor = executor
     return pool

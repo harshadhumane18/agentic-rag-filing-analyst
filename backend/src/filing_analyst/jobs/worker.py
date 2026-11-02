@@ -176,7 +176,10 @@ def main() -> None:  # pragma: no cover - process entry point
         raise SystemExit("FA_DB_WORKER_URL is required for the worker")
 
     async def amain() -> None:
-        engine = make_engine(settings.db_worker_url.get_secret_value())  # type: ignore[union-attr]
+        engine = make_engine(
+            settings.db_worker_url.get_secret_value(),  # type: ignore[union-attr]
+            application_name="fa-worker",
+        )
         sm = make_sessionmaker(engine)
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()

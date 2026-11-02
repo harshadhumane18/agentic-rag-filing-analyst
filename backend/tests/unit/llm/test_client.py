@@ -315,7 +315,7 @@ async def test_breaker_trial_released_when_call_ends_unexpectedly(
         sleep=Sleeps(),
         clock=lambda: now[0],
     )
-    breaker = client._breakers["groq"]
+    breaker = client._breaker("groq", "big")
     for _ in range(5):
         breaker.record_failure()
     now[0] = 61.0  # half-open: next call is the single trial

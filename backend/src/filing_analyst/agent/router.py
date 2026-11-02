@@ -1,5 +1,7 @@
 """Agent API (spec 15): streaming ask, runs, approvals and citation sources."""
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
@@ -13,7 +15,7 @@ from filing_analyst import audit
 from filing_analyst.agent.approvals import decide
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.events import to_sse
-from filing_analyst.agent.runner import RESUMABLE, AgentRunner, RunBusy
+from filing_analyst.agent.runner import RESUMABLE, AgentRunner, AtCapacity, public_error
 from filing_analyst.api.errors import ApiError
 from filing_analyst.api.rate_limit import ask_limit, check_rate, too_many
 from filing_analyst.audit import client_ip
@@ -26,6 +28,7 @@ from filing_analyst.auth.principal import (
     require_scope,
 )
 from filing_analyst.config import Settings
+from filing_analyst.metrics import STREAM_SECONDS
 
 router = APIRouter(prefix="/api/v1", tags=["agent"])
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -56,14 +59,79 @@ def _deps(request: Request) -> AgentDeps:
     return deps
 
 
-def _stream(events: AsyncIterator[Any], headers: dict[str, str] | None = None) -> StreamingResponse:
+PING = ": ping\n\n"  # an SSE comment: clients ignore it, idle-timeout proxies see traffic
+
+
+def _stream(
+    request: Request,
+    events: AsyncIterator[Any],
+    headers: dict[str, str] | None = None,
+    first: Any | None = None,
+) -> StreamingResponse:
+    ping_s: float = request.app.state.settings.sse_ping_s
+
     async def body() -> AsyncIterator[str]:
-        async for ev in events:
-            yield to_sse(ev)
+        started = time.monotonic()
+        if first is not None:
+            yield to_sse(first)
+        it = aiter(events)
+        nxt: asyncio.Task[Any] | None = None
+        try:
+            while True:
+                if nxt is None:
+                    nxt = asyncio.ensure_future(anext(it))
+                done, _ = await asyncio.wait({nxt}, timeout=ping_s)
+                if not done:
+                    yield PING  # a long tool call or LLM turn: keep the connection open
+                    continue
+                try:
+                    ev = nxt.result()
+                except StopAsyncIteration:
+                    return
+                nxt = None
+                yield to_sse(ev)
+        finally:
+            if nxt is not None:
+                nxt.cancel()
+            STREAM_SECONDS.observe(time.monotonic() - started)
 
     return StreamingResponse(
         body(), media_type="text/event-stream", headers={**SSE_HEADERS, **(headers or {})}
     )
+
+
+def capacity_error(code: str) -> ApiError:
+    if code == "capacity":
+        return ApiError(
+            503,
+            "capacity",
+            "The analyst is at capacity right now. Try again in a few seconds.",
+            headers={"Retry-After": "5"},
+        )
+    return ApiError(
+        429,
+        "team_capacity",
+        "Your team has several questions running. Try again in a few seconds.",
+        headers={"Retry-After": "5"},
+    )
+
+
+def caps(request: Request) -> tuple[int, int]:
+    settings: Settings = request.app.state.settings
+    return settings.max_concurrent_runs, settings.max_concurrent_runs_per_team
+
+
+async def _check_capacity(request: Request, principal: Principal) -> None:
+    """Refuse before any work when the API is visibly at capacity (M11): a polite 503/429
+    with Retry-After instead of a 30-second pool timeout for everyone. Only a pre-check: the
+    binding one is the runner's admission, in the run's insert transaction."""
+    total, team = caps(request)
+    async with principal_session(request, principal) as s:
+        row = (await s.execute(text("select total, team from agent.active_runs()"))).one()
+    if row.total >= total:
+        raise capacity_error("capacity")
+    if row.team >= team:
+        raise capacity_error("team_capacity")
 
 
 @router.post("/ask", response_class=StreamingResponse)
@@ -73,6 +141,7 @@ async def ask(
     """Run the research agent; streams AgentEvents as Server-Sent Events. The run continues
     (and stays inspectable via /runs/{id}) even if the client disconnects."""
     require_scope(principal, "ask")
+    await _check_capacity(request, principal)
     runner = _runner(request)
     async with principal_session(request, principal) as s:
         if body.conversation_id is not None:
@@ -97,8 +166,18 @@ async def ask(
         await s.execute(
             text("update conversations set updated_at = now() where id = :i"), {"i": conversation}
         )
-    events = runner.start(principal, body.question, UUID(str(conversation)))
-    return _stream(events, {"X-Conversation-Id": str(conversation)})
+    events = runner.start(principal, body.question, UUID(str(conversation)), caps=caps(request))
+    try:
+        first = await anext(events)  # run_started: the run exists, its id can go in a header
+    except AtCapacity as exc:
+        if body.conversation_id is None:  # don't leave an empty conversation behind
+            async with principal_session(request, principal) as s:
+                await s.execute(
+                    text("delete from conversations where id = :i"), {"i": conversation}
+                )
+        raise capacity_error(exc.code) from exc
+    headers = {"X-Conversation-Id": str(conversation), "X-Run-Id": str(first.run_id)}
+    return _stream(request, events, headers, first=first)
 
 
 @router.get("/runs/{run_id}")
@@ -131,7 +210,7 @@ async def get_run(
             "latency_ms": r.latency_ms,
         },
         "answer": r.answer,
-        "error": r.error,
+        "error": public_error(r.error),  # the details are for operators (logs, the row)
         "created_at": r.created_at.isoformat(),
         "finished_at": r.finished_at.isoformat() if r.finished_at else None,
     }
@@ -171,18 +250,9 @@ async def resume_run(
     )
     if wait:
         raise too_many(wait)
-    try:
-        runner.reserve(run_id)
-    except RunBusy as exc:
-        raise ApiError(409, "run_busy", "This run is already in progress.") from exc
-    try:
-        if await runner.locked_elsewhere(run_id):
-            raise ApiError(409, "run_busy", "This run is already in progress.")
-    except BaseException:
-        runner.release(run_id)  # nothing will drive it: never leave the run 'busy'
-        raise
+    # one driver per run (a lease): resuming a run that is already being driven attaches to it
     value = None if body.approved is None else {"approved": body.approved, "job_id": body.job_id}
-    return _stream(runner.resume(principal, run_id, value))
+    return _stream(request, runner.resume(principal, run_id, value), {"X-Run-Id": str(run_id)})
 
 
 @router.get("/approvals")

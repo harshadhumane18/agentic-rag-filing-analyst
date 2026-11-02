@@ -69,3 +69,70 @@ describe("citationRefs", () => {
     expect(citationRefs(answer)).toEqual([fact, note]);
   });
 });
+
+describe("reconnecting", () => {
+  it("backs off 1, 2, 4, 8 s and then polls every 15 s", async () => {
+    const { backoffMs } = await import("@/lib/sse");
+    expect([0, 1, 2, 3, 4, 9].map(backoffMs)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
+  });
+
+  it("uses the X-Run-Id header when the stream drops before any event, then shows the answer", async () => {
+    const empty = new Response(new ReadableStream({ start: (c) => c.close() }), {
+      status: 200,
+      headers: { "x-conversation-id": "c1", "x-run-id": "r9" },
+    });
+    const answer = { answer_markdown: "Revenue was $391B.", claims: [], confidence: 1, abstained: false, abstain_reason: null, as_of: null };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(empty)
+      .mockResolvedValueOnce(new Response("[]", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "running" }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { ...ev(5, "answer", { answer }), run_id: "r9" },
+            { ...ev(6, "run_finished", { status: "done", steps: 2, tokens: 9 }), run_id: "r9" },
+          ]),
+          { status: 200 },
+        ),
+      );
+    const sleeps: number[] = [];
+    const seen: AgentEvent[] = [];
+    const result = await streamRun("/api/v1/ask", {}, (e) => seen.push(e), { sleep: async (ms) => void sleeps.push(ms) });
+    expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/runs/r9/events?after=0");
+    expect(String(fetchSpy.mock.calls[2][0])).toBe("/api/v1/runs/r9");
+    expect(sleeps).toEqual([1000]);
+    expect(seen.map((e) => e.type)).toEqual(["answer", "run_finished"]);
+    expect(result).toEqual({ runId: "r9", conversationId: "c1", finished: true });
+  });
+
+  it("stops polling a run that ended without a final event", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(streamOf([frame(ev(1, "run_started", { question: "q" }))]))
+      .mockResolvedValueOnce(new Response("[]", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "failed" }), { status: 200 }));
+    const result = await streamRun("/api/v1/ask", {}, () => {}, { sleep: async () => {} });
+    expect(result.finished).toBe(false);
+  });
+
+  it("restarts the backoff when a poll brings events", async () => {
+    const quiet = () => new Response("[]", { status: 200 });
+    const running = () => new Response(JSON.stringify({ status: "running" }), { status: 200 });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(streamOf([frame(ev(1, "run_started", { question: "q" }))]))
+      .mockResolvedValueOnce(quiet())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(quiet())
+      .mockResolvedValueOnce(running())
+      .mockResolvedValueOnce(new Response(JSON.stringify([ev(2, "plan", { steps: [] })]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([ev(3, "run_finished", { status: "done", steps: 0, tokens: 0 })]), { status: 200 }));
+    const sleeps: number[] = [];
+    await streamRun("/api/v1/ask", {}, () => {}, { sleep: async (ms) => void sleeps.push(ms) });
+    expect(sleeps).toEqual([1000, 2000, 1000]);
+  });
+
+  it("ignores ping comments", () => {
+    const { events } = parseSSE(": ping\n\n" + frame(ev(1, "run_started", { question: "q" })), "");
+    expect(events.map((e) => e.seq)).toEqual([1]);
+  });
+});

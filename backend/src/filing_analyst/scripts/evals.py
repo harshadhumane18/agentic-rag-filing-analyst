@@ -386,6 +386,7 @@ async def report(run_id: str) -> int:
         "tier": row.tier,
         "pipeline": row.pipeline,
         "config_hash": row.config_hash,
+        "prompt": (row.config or {}).get("prompt"),
         "golden_version": row.golden_version,
         "pins": row.pins,
         "started_at": row.started_at.isoformat(),

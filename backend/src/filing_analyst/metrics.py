@@ -8,7 +8,7 @@ configured providers/models, guard reasons), never user data.
 
 import time
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from filing_analyst.llm.accounting import CallRecord
@@ -39,10 +39,25 @@ LLM_SECONDS = Histogram(
 LLM_FALLBACKS = Counter(
     "fa_llm_fallbacks", "Answers served by a fallback provider", ["role"], registry=REGISTRY
 )
+LLM_SWITCHES = Counter(
+    "fa_llm_model_switches",
+    "Runs moved to another model mid-run (they then stay on it)",
+    ["role"],
+    registry=REGISTRY,
+)
 GUARD_BLOCKS = Counter(
     "fa_guard_blocks", "Questions refused by a guard", ["reason"], registry=REGISTRY
 )
 AGENT_RUNS = Counter("fa_agent_runs", "Agent runs by final status", ["status"], registry=REGISTRY)
+RUNS_IN_FLIGHT = Gauge(
+    "fa_runs_in_flight", "Agent runs this process is driving right now", registry=REGISTRY
+)
+STREAM_SECONDS = Histogram(
+    "fa_stream_seconds",
+    "How long a client stayed on an agent event stream",
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600),
+    registry=REGISTRY,
+)
 AGENT_SECONDS = Histogram(
     "fa_agent_run_seconds",
     "Agent run wall time",

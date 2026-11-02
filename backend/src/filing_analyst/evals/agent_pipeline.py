@@ -13,6 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from filing_analyst.agent.deps import AgentDeps
 from filing_analyst.agent.graph import build_graph, run_config
+from filing_analyst.agent.prompts import prompt_version
 from filing_analyst.agent.replay import RecordingChatClient
 from filing_analyst.agent.state import evidence_from_dict
 from filing_analyst.answers.schema import Answer, ChunkRef
@@ -39,6 +40,7 @@ class AgentPipeline:
             if self._deps.retriever
             else None,
             "tools": sorted(t.name for t in self._deps.registry.specs()),
+            "prompt": prompt_version(self._deps.registry.specs()),  # a reworded prompt: new hash
         }
 
     async def _run(

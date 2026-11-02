@@ -1,4 +1,5 @@
-"""Retry backoff and a per-provider circuit breaker (in-process; see ADR-0003)."""
+"""Retry backoff, a circuit breaker per (provider, model), and a token bucket per model
+(in-process; see ADR-0003)."""
 
 import random
 import time
@@ -49,7 +50,76 @@ class CircuitBreaker:
         """A rate limit proves the provider is up: release a half-open trial, count nothing."""
         self._trial_in_flight = False
 
+    record_neutral = record_throttled  # malformed output, cancellation: not an outage (M11)
+
     def record_failure(self) -> None:
         self._failures += 1
         if self._trial_in_flight or self._failures >= self._threshold:
             self._opened_at, self._trial_in_flight = self._clock(), False
+
+
+class TokenBucket:
+    """Requests and tokens per minute for one model, refilled continuously and corrected by
+    the provider's own rate-limit headers, so calls wait their turn instead of drawing 429s."""
+
+    def __init__(
+        self,
+        requests_per_min: float | None = None,
+        tokens_per_min: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._rpm, self._tpm, self._clock = requests_per_min, tokens_per_min, clock
+        self._req_cap = max(1.0, float(requests_per_min or 0))  # a slow quota still fits one call
+        self._req = self._req_cap
+        self._tok = float(tokens_per_min or 0)
+        self._at = clock()
+        self._blocked_until = 0.0
+
+    def _refill(self) -> None:
+        now = self._clock()
+        dt, self._at = now - self._at, now
+        if self._rpm:
+            self._req = min(self._req_cap, self._req + dt * self._rpm / 60)
+        if self._tpm:
+            self._tok = min(self._tpm, self._tok + dt * self._tpm / 60)
+
+    def wait_for(self, tokens: int) -> float:
+        """Seconds until a call of about `tokens` tokens fits (0: now)."""
+        self._refill()
+        waits = [max(0.0, self._blocked_until - self._clock())]
+        if self._rpm and self._req < 1:
+            waits.append((1 - self._req) * 60 / self._rpm)
+        if self._tpm:
+            need = min(float(tokens), self._tpm)
+            if self._tok < need:
+                waits.append((need - self._tok) * 60 / self._tpm)
+        return max(waits)
+
+    def reserve(self, tokens: int) -> float:
+        """Take a call's share now and return how long to wait before making it. The balance
+        may go negative: the next caller's wait then includes this one's."""
+        wait = self.wait_for(tokens)
+        self.take(tokens)
+        return wait
+
+    def take(self, tokens: int) -> None:
+        self._refill()
+        if self._rpm:
+            self._req -= 1
+        if self._tpm:
+            self._tok -= min(float(tokens), self._tpm)
+
+    def observe(
+        self,
+        remaining_requests: int | None,
+        remaining_tokens: int | None,
+        reset_tokens_s: float | None,
+    ) -> None:
+        """What the provider says is left trumps our estimate (other clients share the quota)."""
+        self._refill()
+        if remaining_requests is not None and self._rpm:
+            self._req = min(self._req, float(remaining_requests))
+        if remaining_tokens is not None and self._tpm:
+            self._tok = min(self._tok, float(remaining_tokens))
+        if remaining_tokens == 0 and reset_tokens_s:
+            self._blocked_until = self._clock() + reset_tokens_s

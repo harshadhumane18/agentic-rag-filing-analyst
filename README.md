@@ -96,6 +96,19 @@ Full numbers come from [docs/reports/security.md](docs/reports/security.md) (`ma
   - a run has one driver at a time
 - **Inputs:** request bodies are capped before parsing, and PDFs are parsed in a resource-limited child process.
 
+### Reliability (M11)
+
+- **Runs survive the process.** Each run is leased to one API process and checkpointed after
+  every step. If the process dies, another one continues the run from its checkpoint within
+  about 30 s; a deploy hands runs over at once.
+- **Bursts get a polite answer.** At most 8 runs are driven at once (4 per team). Beyond that,
+  `/ask` answers 503 or 429 with `Retry-After`. The [load test](docs/reports/load.md) found the
+  first version of this cap leaking (20 admitted against 8); admission is atomic now.
+- **One deadline per question**, across LLM calls, tools and quota waits; a breaker per model
+  that counts only outages; quota buckets per model; a provider kill switch that needs no restart.
+- **Failures are codes, not stack traces**, and every stream carries pings and its run id, so a
+  dropped connection reattaches. Details: [hardening review](docs/hardening.md#reliability-m11-2026-11-01).
+
 ### Cost and latency
 
 See the [cost and latency report](docs/reports/cost-latency.md): per-call latency by provider, tokens per question, and end-to-end time per question on the local model and on Groq.
@@ -190,6 +203,7 @@ API docs: <http://localhost:8000/docs>
   - [follow-ups](docs/reports/eval/followups.md)
   - [security](docs/reports/security.md)
   - [cost and latency](docs/reports/cost-latency.md)
+  - [load test](docs/reports/load.md)
   - [ingestion](docs/reports/m1-ingestion.md)
 - **Operations:**
   - [production deployment path](docs/deployment.md)

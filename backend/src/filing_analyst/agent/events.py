@@ -68,6 +68,15 @@ class VerifyEvent(_Event):
     partial: bool = False  # a computation was asked for but only its inputs were verified
 
 
+class ClaimEvent(_Event):
+    """A claim that passed verification, streamed before the answer is assembled (M11)."""
+
+    type: Literal["claim"] = "claim"
+    index: int
+    text: str
+    claim_kind: Literal["numeric", "textual"]
+
+
 class ApprovalRequiredEvent(_Event):
     type: Literal["approval_required"] = "approval_required"
     approval_id: UUID
@@ -87,7 +96,11 @@ class AbstainEvent(_Event):
 
 
 class ErrorEvent(_Event):
+    """What failed, as a code and a generic message; the details stay in the logs and on the
+    run row (agent_runs.error), never in the stream (M11)."""
+
     type: Literal["error"] = "error"
+    code: str = "internal_error"
     message: str
 
 
@@ -107,6 +120,7 @@ AgentEvent = Annotated[
     | ToolCallEvent
     | ToolResultEvent
     | VerifyEvent
+    | ClaimEvent
     | ApprovalRequiredEvent
     | AnswerEvent
     | AbstainEvent
