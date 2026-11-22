@@ -52,6 +52,8 @@ def test_shipped_config_is_valid() -> None:
     assert {"reasoning", "fast", "judge", "judge_secondary"} <= set(shipped.roles)
     assert shipped.providers["gemini"].allows_private is False
     assert shipped.providers["openrouter"].allows_private is False
+    # NVIDIA API Trial ToS: inputs may be used to improve its models; no confidential data
+    assert shipped.providers["nvidia"].allows_private is False
 
 
 def test_config_rejects_zero_max_attempts(tmp_path: Path) -> None:  # review I1

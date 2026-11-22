@@ -23,6 +23,15 @@ providers:
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
     allows_private: false         # :free routes may log prompts
+  nvidia:
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY
+    allows_private: false         # API Trial ToS §3: inputs/outputs may be used "to improve NVIDIA products
+                                  # and services, including AI models"; §2: no confidential information
+    reasoning_effort: true        # nemotron-3-ultra accepted reasoning_effort=low (2026-11-22 test call)
+    json_schema: true             # nemotron-3-ultra: valid json_schema output (2026-11-22 test call)
+    timeout_s: 60                 # some NVIDIA-hosted models hang; fail instead of waiting
+    max_attempts: 3               # free tier: ~40 requests/min, so batch jobs hit short 429s
   ollama:
     base_url: http://ollama:11434/v1
     api_key_env: null
@@ -35,10 +44,12 @@ roles:
     - {provider: groq, model: openai/gpt-oss-120b}
     - {provider: gemini, model: gemini-flash-latest}
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
+    - {provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b}   # eval answer model (pinned); last, so live fallback order is unchanged
     - {provider: ollama, model: "qwen2.5:7b-instruct"}
   fast:                           # rewrite, classify
     - {provider: groq, model: openai/gpt-oss-20b}
     - {provider: gemini, model: gemini-flash-lite-latest}
+    - {provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b}   # eval runs reach fast calls via the reasoning pin
     - {provider: ollama, model: "qwen2.5:7b-instruct"}
   judge:
     - {provider: groq, model: openai/gpt-oss-120b}
@@ -47,6 +58,7 @@ roles:
     - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
   judge_secondary:                # must be a different model family from `judge`
     - {provider: gemini, model: gemini-flash-latest}
+    - {provider: groq, model: openai/gpt-oss-120b}      # eval second judge (pinned; main judge is Qwen)
     - {provider: ollama, model: "qwen2.5:7b-instruct"}
 
 # USD per 1M tokens, approximate public list prices — used ONLY for as-if-paid cost reporting.
@@ -57,6 +69,7 @@ prices:
   gemini/gemini-flash-lite-latest: {input_per_mtok: 0.10, output_per_mtok: 0.40}
   "openrouter/openai/gpt-oss-120b:free": {input_per_mtok: 0.15, output_per_mtok: 0.75}
   "ollama/qwen2.5:7b-instruct": {input_per_mtok: 0.0, output_per_mtok: 0.0}
+  nvidia/nvidia/nemotron-3-ultra-550b-a55b: {input_per_mtok: 0.0, output_per_mtok: 0.0}  # free trial
 
 # Free-tier quotas per model (M11): calls wait for them instead of drawing 429s. Approximate
 # published figures; Groq's x-ratelimit-* response headers correct the estimate on every call.
@@ -66,3 +79,4 @@ limits:
   gemini/gemini-flash-latest: {requests_per_min: 10}
   gemini/gemini-flash-lite-latest: {requests_per_min: 15}
   "openrouter/openai/gpt-oss-120b:free": {requests_per_min: 20}
+  nvidia/nvidia/nemotron-3-ultra-550b-a55b: {requests_per_min: 35}  # account shows "up to 40 rpm"; kept under it

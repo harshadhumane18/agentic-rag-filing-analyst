@@ -4,6 +4,7 @@ an eval run refuses that pairing unless it is explicitly allowed (and then says 
 from filing_analyst.llm.config import RouteConfig
 
 _FAMILIES = (
+    ("nemotron", "nvidia"),  # first: NVIDIA also ships Llama-based "llama-*-nemotron" models
     ("gpt-oss", "openai"),
     ("gpt-", "openai"),
     ("qwen", "qwen"),
