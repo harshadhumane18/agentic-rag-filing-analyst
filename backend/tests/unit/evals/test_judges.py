@@ -65,10 +65,16 @@ NOTE = Question.model_validate(
 
 
 async def test_judge_contract_and_routing() -> None:
-    llm = FakeLlm({"correct": True, "faithful": True, "unsupported_claims": [], "rationale": "ok"})
+    llm = FakeLlm(
+        {"key_points": [True], "faithful": True, "unsupported_claims": [], "rationale": "ok"}
+    )
     v = await judge_answer(llm, NARR, output("Subscriptions drove growth."), role="judge")  # type: ignore[arg-type]
     assert v == JudgeVerdict(
-        correct=True, faithful=True, unsupported_claims=frozenset(), rationale="ok"
+        correct=True,
+        faithful=True,
+        unsupported_claims=frozenset(),
+        rationale="ok",
+        key_points=(True,),
     )
     req, kw = llm.calls[0]
     assert kw["role"] == "judge" and kw["data_class"] == DataClass.PUBLIC
@@ -138,3 +144,44 @@ async def test_provider_rejecting_invalid_json_is_an_unparseable_verdict() -> No
 
     with pytest.raises(ValueError, match="invalid JSON"):  # the runner records 'error' and moves on
         await judge_answer(Rejecting(), NARR, output("x"), role="judge")  # type: ignore[arg-type]
+
+
+NARR5 = Question.model_validate(
+    {
+        "id": "narrative-002",
+        "type": "narrative",
+        "question": "What drove the margin change?",
+        "expected": TextExpected(
+            reference_answer="r", key_points=["price", "mix", "freight", "labor", "fx"]
+        ),
+    }
+)
+
+
+def verdict(points: list[bool]) -> dict[str, Any]:
+    return {"key_points": points, "faithful": True, "unsupported_claims": [], "rationale": "r"}
+
+
+async def test_text_answers_are_graded_per_key_point() -> None:
+    v = await judge_answer(
+        FakeLlm(verdict([True, True, True, False, False])), NARR5, output("x"), role="judge"
+    )  # type: ignore[arg-type]
+    assert v.key_points == (True, True, True, False, False) and v.correct is True  # 3/5 = 0.6
+    assert v.judgement().coverage == pytest.approx(0.6)
+    v = await judge_answer(
+        FakeLlm(verdict([True, True, False, False, False])), NARR5, output("x"), role="judge"
+    )  # type: ignore[arg-type]
+    assert v.correct is False
+
+
+async def test_a_key_point_list_of_the_wrong_length_is_unparseable() -> None:
+    with pytest.raises(ValueError, match="key points"):
+        await judge_answer(FakeLlm(verdict([True, False])), NARR5, output("x"), role="judge")  # type: ignore[arg-type]
+
+
+async def test_the_key_point_prompt_is_anchored_and_numbered() -> None:
+    llm = FakeLlm(verdict([True] * 5))
+    await judge_answer(llm, NARR5, output("x"), role="judge")  # type: ignore[arg-type]
+    system, user = (m.content for m in llm.calls[0][0].messages)
+    assert "Example" in system and '"key_points"' in system
+    assert "1. price" in user and "5. fx" in user

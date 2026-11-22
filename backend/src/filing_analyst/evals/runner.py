@@ -119,14 +119,20 @@ def _verdict_json(v: JudgeVerdict | None) -> dict[str, Any] | None:
         "faithful": v.faithful,
         "unsupported_claims": sorted(v.unsupported_claims),
         "rationale": v.rationale,
+        "key_points": list(v.key_points) if v.key_points is not None else None,
     }
 
 
 def _verdict(d: dict[str, Any] | None) -> JudgeVerdict | None:
     if not d:
         return None
+    points = d.get("key_points")
     return JudgeVerdict(
-        d["correct"], d["faithful"], frozenset(d["unsupported_claims"]), d["rationale"]
+        d["correct"],
+        d["faithful"],
+        frozenset(d["unsupported_claims"]),
+        d["rationale"],
+        tuple(points) if points is not None else None,
     )
 
 
@@ -273,6 +279,7 @@ async def run_eval(
                     "retrieved": [str(i) for i in ids],
                     "cache_hits": out.cache_hits,
                     "cost_usd": None if out.cost_usd is None else str(out.cost_usd),
+                    "trajectory": out.trajectory,
                 }
                 scores, latency, tokens = asdict(sc), out.latency_ms, out.tokens
                 judged = {"primary": _verdict_json(primary), "secondary": _verdict_json(secondary)}

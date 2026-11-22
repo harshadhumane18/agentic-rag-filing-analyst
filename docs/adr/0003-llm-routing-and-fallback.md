@@ -41,6 +41,21 @@
   - **Owner action:** turn on Zero Data Retention for this project's Groq account.
 - **Training:** a "no training on customer data" statement appears in third-party summaries and a community quote of the GroqCloud terms ([community thread](https://community.groq.com/t/data-privacy/402)). We did **not** confirm it in Groq's primary legal documents. The security report must state it this way, and the Services Agreement and DPA should be re-checked before any real deployment.
 
+## Addendum (2026-11-22, freeze phase): the NVIDIA provider
+- **Why:** the final evaluation needs a strong answer model at $0. The OpenAI key expired; Groq's
+  paid tier, Mistral's free tier and OpenRouter's free tier were not usable; Gemini's free Flash
+  tier allows only ~20 requests/day. NVIDIA's free API (build.nvidia.com, "up to 40 rpm") serves
+  `nvidia/nemotron-3-ultra-550b-a55b`, which passed a tool-call and a `json_schema` test call.
+- **Config:** an `nvidia` provider in `config/llm.yaml`. It is listed **last before ollama** in the
+  `reasoning` and `fast` roles, so the app's live fallback order is unchanged; eval runs reach it
+  by pin. Price 0 (free trial); a 35 requests/min limit.
+- **`allows_private: false`.** The [NVIDIA API Trial Terms of Service](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf)
+  say NVIDIA collects "User Content and Generated Content to improve NVIDIA products and
+  services, including AI models", and that users must not include "any confidential
+  information". So `PRIVATE` requests never reach NVIDIA. In evals, team-note questions are run
+  separately on Groq (`--types team_note`) and reported as their own labelled part.
+- **Ollama** is switched off with the provider kill switch during the freeze phase (no local LLM).
+
 ## Consequences
 - **Positive:** provider outages and rate limits degrade into fallbacks instead of user-visible failures; the privacy rule is mechanical and tested; swapping in the gateway is config-only.
 - **Negative:** private traffic has only two allowed providers. When Groq is down and Ollama isn't running, private requests fail ("try again"). That's deliberate.

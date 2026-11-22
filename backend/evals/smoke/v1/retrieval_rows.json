@@ -1,0 +1,162 @@
+{
+ "calculation-901": {
+  "gold_incomplete": false,
+  "gold_n": 5,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "calculation-902": {
+  "gold_incomplete": false,
+  "gold_n": 6,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "calculation-903": {
+  "gold_incomplete": false,
+  "gold_n": 1,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "calculation-904": {
+  "gold_incomplete": false,
+  "gold_n": 5,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "lookup-901": {
+  "gold_incomplete": false,
+  "gold_n": 5,
+  "hit_at_10": 1.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.16666666666666666,
+  "recall_at_10": 1.0
+ },
+ "lookup-902": {
+  "gold_incomplete": false,
+  "gold_n": 5,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "lookup-903": {
+  "gold_incomplete": false,
+  "gold_n": 2,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "lookup-904": {
+  "gold_incomplete": false,
+  "gold_n": 4,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "lookup-905": {
+  "gold_incomplete": false,
+  "gold_n": 2,
+  "hit_at_10": 1.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.16666666666666666,
+  "recall_at_10": 1.0
+ },
+ "lookup-906": {
+  "gold_incomplete": false,
+  "gold_n": 1,
+  "hit_at_10": 0.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.0,
+  "recall_at_10": 0.0
+ },
+ "narrative-901": {
+  "gold_incomplete": false,
+  "gold_n": 1,
+  "hit_at_10": 1.0,
+  "hit_at_5": 0.0,
+  "mrr": 0.14285714285714285,
+  "recall_at_10": 1.0
+ },
+ "narrative-902": {
+  "gold_incomplete": true,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "narrative-903": {
+  "gold_incomplete": false,
+  "gold_n": 1,
+  "hit_at_10": 1.0,
+  "hit_at_5": 1.0,
+  "mrr": 0.2,
+  "recall_at_10": 1.0
+ },
+ "team_note-001": {
+  "gold_incomplete": true,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "team_note-006": {
+  "gold_incomplete": true,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "team_note-008": {
+  "gold_incomplete": false,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "unanswerable-001": {
+  "gold_incomplete": false,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "unanswerable-013": {
+  "gold_incomplete": false,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "unanswerable-015": {
+  "gold_incomplete": false,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ },
+ "unanswerable-019": {
+  "gold_incomplete": false,
+  "gold_n": 0,
+  "hit_at_10": null,
+  "hit_at_5": null,
+  "mrr": null,
+  "recall_at_10": null
+ }
+}

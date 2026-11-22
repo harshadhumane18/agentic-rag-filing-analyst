@@ -1,0 +1,5 @@
+{
+ "_comment": "Absolute minimums for the smoke gate (M12 12.6): the 2026-11-02 baseline minus one question's worth, where the baseline is above 0. They hold even if a re-record lowers baseline.json.",
+ "overall": {"correct": 0.25, "coverage": 0.53, "hit@10": 0.25},
+ "by_type": {"narrative": {"correct": 0.66}, "unanswerable": {"correct": 0.5}}
+}

@@ -3,6 +3,7 @@
 import { CircleCheck, FileQuestion, NotebookPen } from "lucide-react";
 import { SafeMarkdown } from "@/components/SafeMarkdown";
 
+import { Feedback } from "@/components/chat/Feedback";
 import { citationRefs } from "@/lib/citations";
 import { outcome } from "@/lib/outcomes";
 import type { Answer, EvidenceRef } from "@/lib/types";
@@ -27,8 +28,14 @@ function Abstained({ answer }: { answer: Answer }) {
 }
 
 /** The verified answer, set as filing text, with footnote-style citations and its audit line. */
-export function AnswerView({ answer, onCite }: { answer: Answer; onCite: (ref: EvidenceRef) => void }) {
-  if (answer.abstained) return <Abstained answer={answer} />;
+export function AnswerView({ answer, onCite, runId }: { answer: Answer; onCite: (ref: EvidenceRef) => void; runId?: string | null }) {
+  if (answer.abstained)
+    return (
+      <div>
+        <Abstained answer={answer} />
+        {runId && <Feedback runId={runId} />}
+      </div>
+    );
   const refs = citationRefs(answer);
   const verified = answer.claims.filter((c) => c.verified).length;
   const notes = answer.claims.filter((c) => c.unverified_note).length;
@@ -117,6 +124,7 @@ export function AnswerView({ answer, onCite }: { answer: Answer; onCite: (ref: E
           {answer.as_of && <span>Figures: {answer.as_of.replace("_", " ")} values</span>}
         </p>
       )}
+      {runId && <Feedback runId={runId} />}
     </div>
   );
 }

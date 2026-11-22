@@ -169,6 +169,16 @@ async def test_review_sample_labels_and_agreement(m5: dict[str, Any]) -> None:
         3 + (0 if sample[0]["system_correct"] else 1)
     ) / 4  # sample[0] was relabelled "wrong"
     assert agreement["n"] == 4 and agreement["agreement"] == expected
+    # judge calibration (M12): only the answers the judge decides, up to 40 of them
+    judged = (
+        await ada.get(f"/api/v1/evals/runs/{run}/review-sample?n=40&types=narrative,team_note")
+    ).json()
+    assert (
+        judged and len(judged) <= 40 and {s["type"] for s in judged} <= {"narrative", "team_note"}
+    )
+    decided = agreement["judge_decided"]
+    labelled = sum(s["question_id"].startswith(("narrative", "team_note")) for s in sample[:4])
+    assert decided["n"] == labelled and decided["target"] == 40 and decided["status"] == "pending"
 
 
 async def test_eval_review_is_for_platform_operators_only(m5: dict[str, Any]) -> None:

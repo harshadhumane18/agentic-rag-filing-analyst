@@ -1,0 +1,31 @@
+name: Nightly
+
+# The paired retrieval gate (M12 12.6): the retrieval tier on the mini corpus, question by
+# question against main's recorded rows (backend/evals/smoke/v1/retrieval_rows.json). No LLM
+# and no API keys: $0. It fails only on a significant loss (paired 95% CI below 0, ADR-0015).
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval-paired:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-bge-small-en-v1.5-rerankers-v1
+      - run: uv run pytest -rs -m nightly tests/integration/test_retrieval_paired_gate.py

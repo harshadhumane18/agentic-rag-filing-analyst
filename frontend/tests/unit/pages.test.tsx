@@ -99,4 +99,13 @@ describe("ReviewSession", () => {
     ]);
     expect(await screen.findByText(/agreement/i)).toHaveTextContent("50%");
   });
+
+  it("offers the 40-answer judge calibration sample", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, []));
+    const user = userEvent.setup();
+    wrap(<ReviewSession runId="run1" />);
+    await user.click(await screen.findByRole("button", { name: /judge calibration/i }));
+    expect(fetchSpy.mock.calls.map(url).some((u) => u.includes("review-sample?n=40&types=narrative,team_note"))).toBe(true);
+    expect(screen.getByRole("button", { name: /judge calibration/i })).toHaveAttribute("aria-pressed", "true");
+  });
 });

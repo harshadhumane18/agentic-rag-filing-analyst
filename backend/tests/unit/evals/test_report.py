@@ -123,3 +123,32 @@ def test_the_report_shows_the_prompt_version() -> None:
     assert "prompt `0123456789ab`" in render_report(
         {**RUN, "prompt": "0123456789ab"}, SUMMARY, RESULTS
     )
+
+
+def test_the_report_flags_a_same_family_judge() -> None:
+    pins = {
+        "reasoning": {"provider": "ollama", "model": "qwen2.5:7b-instruct"},
+        "judge_secondary": {"provider": "ollama", "model": "qwen2.5:7b-instruct"},
+    }
+    assert "Same-family judging" in render_report({**RUN, "pins": pins}, SUMMARY, RESULTS)
+    assert "Same-family" not in render_report(RUN, SUMMARY, RESULTS)
+
+
+def test_the_report_never_claims_unlabelled_human_calibration() -> None:
+    assert "pending (0 of 40 labelled)" in render_report(RUN, SUMMARY, RESULTS)
+    labelled = {**RUN, "human_judge": {"n": 41, "agreement": 0.9, "kappa": 0.7}}
+    assert "κ 0.70 (n=41)" in render_report(labelled, SUMMARY, RESULTS)
+
+
+def test_the_report_has_a_trajectory_section_for_agent_runs() -> None:
+    t = {
+        "tools": ["get_financial_fact"],
+        "steps": 1,
+        "min_steps": 1,
+        "right_first_tool": True,
+        "redundant": 0,
+        "model_switches": 0,
+    }
+    rows = [{**r, "trajectory": t} for r in RESULTS]
+    assert "## Trajectory" in render_report(RUN, SUMMARY, rows)
+    assert "## Trajectory" not in render_report(RUN, SUMMARY, RESULTS)

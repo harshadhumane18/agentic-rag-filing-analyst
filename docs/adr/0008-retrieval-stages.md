@@ -11,7 +11,7 @@ M3 built a composable retriever. Every stage can be switched on or off:
 
 The budget is **p95 retrieval latency ≤ 1.5 s on CPU**.
 
-The decision rule was fixed before measuring: a stage is on by default only if **hit@10 improves with non-overlapping 95% CIs**, or improves by **≥ 2pp while adding < 200 ms p95**.
+The decision rule was fixed before measuring: a stage is on by default only if **hit@10 improves with non-overlapping 95% CIs**, or improves by **≥ 2pp while adding < 200 ms p95**. *Superseded 2026-11-02 by [ADR-0015](0015-paired-eval-statistics.md): the paired CI must exclude 0; M13 re-decides the stages under that rule.*
 
 ## Measurements
 The benchmark uses the v1 golden set (n=112 questions with gold evidence), k=10, measured on CPU. Rows are cumulative. Full table and run ids: [benchmark report](../reports/eval/2026-10-27-retrieval-benchmark.md).

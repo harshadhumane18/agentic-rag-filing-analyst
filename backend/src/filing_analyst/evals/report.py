@@ -4,10 +4,15 @@ import math
 from decimal import Decimal
 from typing import Any
 
+from filing_analyst.evals.trajectory import render_trajectories, summarise_trajectories
+from filing_analyst.llm.config import RouteConfig
+from filing_analyst.llm.families import same_family_judges
+
 METRICS = (
     "correct",
     "coverage",
     "accuracy_when_answered",
+    "key_point_coverage",
     "numeric_accuracy",
     "citation_precision",
     "faithfulness",
@@ -34,6 +39,25 @@ def _pct(values: list[int], q: float) -> int:
     return ordered[min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1)]
 
 
+def _family_warning(pins: dict[str, Any]) -> list[str]:
+    same = same_family_judges({r: RouteConfig(**p) for r, p in pins.items()})
+    if not same:
+        return []
+    return [f"- **Same-family judging:** {', '.join(same)} shares the answer model's family"]
+
+
+def _human_line(h: dict[str, Any] | None) -> str:
+    """Where the judge actually decides (narrative, team notes): agreement with the owner's
+    labels. Never more than what was labelled."""
+    n = int((h or {}).get("n") or 0)
+    if n < 40:
+        return f"- Judge vs human labels (narrative, team notes): pending ({n} of 40 labelled)"
+    return (
+        f"- Judge vs human labels (narrative, team notes): agreement {h['agreement']:.2f}, "  # type: ignore[index]
+        f"Cohen's κ {h['kappa']:.2f} (n={n})"  # type: ignore[index]
+    )
+
+
 def render_report(
     run: dict[str, Any], summary: dict[str, Any], results: list[dict[str, Any]]
 ) -> str:
@@ -47,6 +71,7 @@ def render_report(
         f"- Config hash `{run['config_hash']}` · prompt `{run.get('prompt') or '—'}` · "
         f"golden set `{run['golden_version']}`",
         f"- Pinned models: {pins or '—'}",
+        *_family_warning(run["pins"]),
         "",
         "Values are point estimates with 95% intervals (Wilson for rates, bootstrap for means).",
         "",
@@ -102,9 +127,22 @@ def render_report(
             f"- Judge vs exact numeric truth: agreement {cal['agreement']:.2f}, "
             f"Cohen's κ {cal['kappa']:.2f} (n={cal['n']})",
             f"- Primary vs secondary judge agreement: {inter}",
+            _human_line(run.get("human_judge")),
         ]
         if cal.get("disagreements"):
             lines.append(f"- Judge disagreements: {', '.join(cal['disagreements'])}")
+    trajectories = summarise_trajectories(results)
+    if trajectories:
+        lines += [
+            "",
+            "## Trajectory",
+            "",
+            "The path the agent took: whether its first tool fits the question type, tool calls "
+            "beyond the fewest an answer needs, identical calls repeated, and model switches "
+            "within a role (a fallback mid-run).",
+            "",
+            render_trajectories(trajectories).rstrip("\n"),
+        ]
     wrong = sorted(
         r["question_id"]
         for r in results

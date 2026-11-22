@@ -29,6 +29,8 @@ async def test_agent_pipeline_maps_a_run_to_pipeline_output() -> None:
     out = await p.answer(Q, None)
     assert not out.answer.abstained and out.answer.claims[0].verified
     assert out.llm_calls == 4 and out.tokens == 400 and out.latency_ms >= 0
+    assert out.trajectory is not None and out.trajectory["tools"] == ["get_financial_fact"]
+    assert out.trajectory["model_switches"] == 0
     assert all(kw.get("pin") == pin for _, kw in llm.requests)
     assert p.config()["pipeline"] == "agent" and "budgets" in p.config()
 

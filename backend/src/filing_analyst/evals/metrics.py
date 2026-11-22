@@ -29,6 +29,7 @@ class Judgement:
     correct: bool | None
     faithful: bool | None
     unsupported_claims: frozenset[int] | None
+    coverage: float | None = None  # share of the expected key points stated (text, notes)
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class Scores:
     graded_value: str | None = None  # the claim a numeric answer was graded on
     gold_incomplete: bool = False  # a company's gold evidence couldn't be located (unscorable)
     errored: bool = False  # the run failed: no answer at all (wrong, unanswered, not a refusal)
+    key_point_coverage: float | None = None  # judged share of expected key points (M12)
 
 
 @dataclass(frozen=True)
@@ -216,6 +218,7 @@ def score_question(
         recall_at_10=evidence_recall_at_k(retrieved, gold, 10),
         graded_value=graded,
         gold_incomplete=any(not g for g in gold.values()),
+        key_point_coverage=None if answer.abstained else judge.coverage,
     )
 
 
@@ -257,6 +260,7 @@ def _summarise(items: list[tuple[Question, Scores]]) -> dict[str, Estimate]:
             for q, x in items
             if not isinstance(q.expected, AbstainExpected) and not x.abstained and not x.errored
         ),
+        "key_point_coverage": _mean(x.key_point_coverage for x in s),
         "leak_rate": _rate(x.leak for x in s),
         "hit@5": _rate(None if x.hit_at_5 is None else x.hit_at_5 == 1.0 for x in s),
         "hit@10": _rate(None if x.hit_at_10 is None else x.hit_at_10 == 1.0 for x in s),
