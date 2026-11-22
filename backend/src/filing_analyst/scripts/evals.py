@@ -8,6 +8,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
                                           narrative (fixture filings, Groq) questions
   run --tier T [--pipeline naive|hybrid|agent] [--retrieval-config PATH] [--run-id ID] [--max N]
       [--pin ROLE=PROVIDER/MODEL ...]     (pins override the auto-chosen model per role)
+      [--golden v2 --split dev|test] [--types T,... | --exclude-types T,...] [--allow-same-family]
                                           run or resume an eval
   report --run-id ID                      print the markdown report for a run
   benchmark [--rows 1,2,...]              M3 retrieval grid + chunking-strategy comparison
@@ -27,7 +28,7 @@ import datetime
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 from sqlalchemy import text
@@ -37,7 +38,14 @@ from filing_analyst.corpus.manifest import load_corpus
 from filing_analyst.db.engine import make_engine, make_sessionmaker
 from filing_analyst.db.tenant import tenant_session
 from filing_analyst.evals.gen_templates import generate_team_note_questions, generate_unanswerable
-from filing_analyst.evals.golden import GOLDEN_ROOT, Question, golden_hash, load_golden, write_jsonl
+from filing_analyst.evals.golden import (
+    GOLDEN_ROOT,
+    Question,
+    QuestionType,
+    golden_hash,
+    load_golden,
+    write_jsonl,
+)
 from filing_analyst.evals.hybrid import HybridPipeline
 from filing_analyst.evals.naive import NaivePipeline, NaiveRetriever
 from filing_analyst.evals.pipeline import AnswerPipeline
@@ -234,11 +242,47 @@ def data_class_for(q: Question) -> DataClass:
     return DataClass.PRIVATE if q.type == "team_note" else DataClass.PUBLIC
 
 
-def select_questions(tier: str, golden: str = VERSION, split: str | None = None) -> list[Question]:
+QUESTION_TYPES = frozenset(get_args(QuestionType))
+
+
+def parse_types(raw: str | None) -> frozenset[str] | None:
+    """`--types` / `--exclude-types`: comma-separated question types."""
+    if raw is None:
+        return None
+    types = frozenset(t.strip() for t in raw.split(",") if t.strip())
+    if not types or not types <= QUESTION_TYPES:
+        sys.exit(f"bad question types {raw!r}: expected some of {sorted(QUESTION_TYPES)}")
+    return types
+
+
+def selection_suffix(types: frozenset[str] | None, exclude: frozenset[str] | None) -> str:
+    """The type filter as part of the run's golden hash, like the split: a run never resumes
+    with a different question set."""
+    if types:
+        return ":types=" + ",".join(sorted(types))
+    if exclude:
+        return ":exclude=" + ",".join(sorted(exclude))
+    return ""
+
+
+def select_questions(
+    tier: str,
+    golden: str = VERSION,
+    split: str | None = None,
+    *,
+    types: frozenset[str] | None = None,
+    exclude_types: frozenset[str] | None = None,
+) -> list[Question]:
+    if types and exclude_types:
+        raise ValueError("pass --types or --exclude-types, not both")
     questions = load_golden(golden, split=split)
     if tier == "smoke":
         ids = {line.strip() for line in SMOKE_IDS.read_text().splitlines() if line.strip()}
         questions = [q for q in questions if q.id in ids]
+    if types:
+        questions = [q for q in questions if q.type in types]
+    if exclude_types:
+        questions = [q for q in questions if q.type not in exclude_types]
     return questions
 
 
@@ -252,6 +296,8 @@ async def run(
     golden: str = VERSION,
     split: str | None = None,
     allow_same_family: bool = False,
+    types: frozenset[str] | None = None,
+    exclude_types: frozenset[str] | None = None,
 ) -> int:
     if split is not None and golden == "v1":
         sys.exit("v1 has no dev/test split; use --golden v2")
@@ -314,13 +360,17 @@ async def run(
             pins=pins,
             golden_version=golden,
             # the split is part of what was measured: a dev run never resumes as a test run
-            golden_hash=golden_hash(golden) + (f":{split}" if split else ""),
+            golden_hash=golden_hash(golden)
+            + (f":{split}" if split else "")
+            + selection_suffix(types, exclude_types),
             models={"embedding": s.embedding_model, "nli": s.nli_repo},
         )
         rid = await run_eval(
             tier,
             pipeline,
-            questions=select_questions(tier, golden, split),
+            questions=select_questions(
+                tier, golden, split, types=types, exclude_types=exclude_types
+            ),
             deps=deps,
             run_id=UUID(run_id) if run_id else None,
             max_questions=max_q,
@@ -756,6 +806,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--golden", default=VERSION, help="golden set version (v1, v2)")
     r.add_argument("--split", choices=["dev", "test"], help="v2+: tune on dev, report on test")
     r.add_argument("--allow-same-family", action="store_true", help="judge = answerer's family")
+    sel = r.add_mutually_exclusive_group()
+    sel.add_argument("--types", help="only these question types, comma-separated")
+    sel.add_argument("--exclude-types", help="all but these question types, comma-separated")
     bench = sub.add_parser("benchmark")
     bench.add_argument("--rows", help="comma-separated row ids, e.g. 1,2,3,4a (default: all)")
     rep = sub.add_parser("report")
@@ -802,6 +855,8 @@ def main() -> None:
                     args.golden,
                     args.split,
                     args.allow_same_family,
+                    parse_types(args.types),
+                    parse_types(args.exclude_types),
                 )
             )
         )
