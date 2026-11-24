@@ -116,10 +116,31 @@ _CHANGE_WORD = re.compile(
 _MINUS_BEFORE = re.compile(r"(?<![\w.,)])[-\u2212]$")
 
 
+# "diluted earnings per share for FY2024 was $7.95": the unit comes before the figure. Only linking
+# words, dates and fiscal periods may stand between, so another metric's figure never takes it.
+_PER_SHARE_BEFORE = re.compile(
+    r"\bper\s+(?:(?:diluted|basic|common)\s+)*share\b(?P<gap>[^.;:$%]*)$", re.I
+)
+_LINKING = frozenset(
+    "of was were is are at for in the a an year years quarter ended fiscal fy q reported to rose "
+    "fell grew increased decreased declined approximately about roughly diluted basic first "
+    "second third fourth january february march april may june july august september october "
+    "november december".split()
+)
+
+
+def _per_share_before(before: str) -> bool:
+    m = _PER_SHARE_BEFORE.search(before)
+    return m is not None and all(
+        w.isdigit() or w.lower() in _LINKING for w in re.findall(r"[A-Za-z]+|\d+", m.group("gap"))
+    )
+
+
 def graded_numbers(text: str) -> list[ParsedNumber]:
     """Figures as the grader reads them: signed by a minus sign or by the change word right before
-    them. A figure whose sign and word disagree ("increased by -5%") is left out: it matches
-    nothing. extract_numbers (the verifier's and the gold locator's parser) is unchanged."""
+    them, and per share when "per share" comes before or after them. A figure whose sign and word
+    disagree ("increased by -5%") is left out: it matches nothing. extract_numbers (the
+    verifier's and the gold locator's parser) is unchanged."""
     out: list[ParsedNumber] = []
     for m in _NUM.finditer(text):
         parsed = extract_numbers(m.group(0))
@@ -137,7 +158,10 @@ def graded_numbers(text: str) -> list[ParsedNumber]:
                     value = -value
                 else:  # the sign contradicts the word
                     continue
-        out.append(ParsedNumber(value, n.unit))
+        unit = n.unit
+        if unit == "USD" and m.group("cur") and not m.group("scale") and _per_share_before(before):
+            unit = "USD/share"
+        out.append(ParsedNumber(value, unit))
     return out
 
 

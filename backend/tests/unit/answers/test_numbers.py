@@ -172,3 +172,51 @@ def test_a_signed_change_is_graded_with_its_sign() -> None:
     down = NumericExpected(value=Decimal("-5.61"), unit="percent")
     assert numeric_match(down, "Cisco's revenue changed by -5.61% (a decrease).")
     assert not numeric_match(NumericExpected(value=Decimal("5.61"), unit="percent"), "-5.61%")
+
+
+# The per-share unit may come before the figure (owner, 2026-11-25; lookup-073, lookup-149)
+EPS = NumericExpected(value=Decimal("7.95"), unit="USD/share")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Diluted EPS was $7.95 per share.",
+        "Diluted EPS was $7.95 per diluted share.",
+        "Morgan Stanley reported diluted earnings per share of $7.95 for fiscal 2024.",
+        "Diluted earnings per share for FY2024 (year ended December 31, 2024) was $7.95.",
+        "Earnings per diluted share were $7.95 in fiscal 2024.",
+        "Earnings per share rose to $7.95.",
+        "Earnings per share were approximately 7.95.",  # no currency: as before
+    ],
+)
+def test_per_share_is_read_before_or_after_the_figure(answer: str) -> None:
+    assert numeric_match(EPS, answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Net income was $7.95.",  # no per-share unit
+        "Net income was $7.95 million.",
+        "Earnings per share rose while revenue was $7.95.",  # another metric's figure
+        "Earnings per share fell. Cash was $7.95.",  # another sentence
+        "Earnings per share of $6.10 compared with $7.95 of dividends.",  # another figure between
+        "Diluted earnings per share of $7.95 billion.",  # a scaled amount isn't per share
+        "Diluted earnings per share of 7.95%.",
+        "Diluted earnings per share of $7.59.",
+    ],
+)
+def test_a_figure_with_another_unit_is_not_per_share(answer: str) -> None:
+    assert not numeric_match(EPS, answer)
+
+
+def test_a_per_share_figure_is_not_a_plain_amount() -> None:
+    usd = NumericExpected(value=Decimal("7.95"), unit="USD")
+    assert not numeric_match(usd, "Diluted earnings per share of $7.95.")
+    assert not numeric_match(usd, "Diluted EPS was $7.95 per share.")
+    assert numeric_match(usd, "The fee was $7.95.")
+
+
+def test_the_verifier_parser_keeps_its_units() -> None:
+    assert extract_numbers("earnings per share of $7.95") == [ParsedNumber(Decimal("7.95"), "USD")]

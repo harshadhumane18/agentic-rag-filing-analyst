@@ -18,6 +18,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
   golden-candidates --team SLUG [--out P] thumbs-down answers of one team, as drafts (operator)
   crosscheck [--golden v2]                numeric gold inputs vs the printed filing tables
   handcheck --run-id ID [--n 40]          a blank worksheet for the owner's hand check
+  rescore --run-id ID [--reason TEXT --apply] re-grade a dev run's stored numeric answers (no LLM)
   compare --a RUN --b RUN [--metrics M,...] [--by-type]
                                           paired comparison (Δ, paired CI, p, MDE), ADR-0015
 """
@@ -25,6 +26,7 @@ engine from FA_DB_APP_URL_EVAL for answering exactly as the API would).
 import argparse
 import asyncio
 import datetime
+import json
 import os
 import sys
 from pathlib import Path
@@ -529,6 +531,79 @@ async def report(run_id: str) -> int:
     return 0
 
 
+async def rescore_cmd(run_id: str, reason: str, apply: bool) -> int:
+    """Re-grade a finished dev run's stored numeric answers with the current grader (no LLM).
+    Old and new grades and the old headline numbers stay in the run's summary."""
+    from filing_analyst.evals.rescore import check_rescorable, rescored
+    from filing_analyst.evals.runner import run_summary
+
+    s = get_settings()
+    if s.db_worker_url is None:
+        sys.exit("FA_DB_WORKER_URL is required")
+    engine = make_engine(s.db_worker_url.get_secret_value())
+    try:
+        async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
+            run = (
+                await ses.execute(
+                    text(
+                        "select tier, status, summary, golden_version, golden_hash, "
+                        "config->>'prompt' as prompt from eval_runs where id = :r for update"
+                    ),
+                    {"r": run_id},
+                )
+            ).one()
+            check_rescorable(run.golden_hash, run.status, run.summary)
+            names = {
+                str(r.ticker): str(r.name)
+                for r in (await ses.execute(text("select ticker, name from companies"))).all()
+            }
+            questions = {q.id: q for q in load_golden(run.golden_version, split="dev")}
+            rows_sql = text(
+                "select question_id, status, scores, judge, output from eval_results "
+                "where run_id = :r order by question_id"
+            )
+            rows = (await ses.execute(rows_sql, {"r": run_id})).all()
+            changes: dict[str, list[bool | None]] = {}
+            for row in rows:
+                if row.status != "scored":
+                    continue
+                q = questions[row.question_id]
+                new = rescored(q, row.scores, (row.output or {}).get("answer"), names)
+                if new is None:
+                    continue
+                changes[q.id] = [row.scores.get("numeric_correct"), new["numeric_correct"]]
+                print(f"{q.id}: {changes[q.id][0]} -> {changes[q.id][1]} | {new['graded_value']}")
+                if apply:
+                    await ses.execute(
+                        text(
+                            "update eval_results set scores = cast(:s as jsonb) "
+                            "where run_id = :r and question_id = :q"
+                        ),
+                        {"s": json.dumps(new), "r": run_id, "q": q.id},
+                    )
+            print(f"run {run_id}: {len(changes)} of {len(rows)} grades change (apply={apply})")
+            if apply:
+                rows = (await ses.execute(rows_sql, {"r": run_id})).all()
+                asked = [questions[r.question_id] for r in rows]
+                summary = run_summary(rows, run.tier, asked, run.prompt)
+                if summary is None:
+                    raise ValueError("the run has unavailable questions")
+                entry = {
+                    "reason": reason,
+                    "at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    "grades": changes,
+                    "overall_before": run.summary.get("overall"),
+                }
+                summary["rescored"] = [*run.summary.get("rescored", []), entry]
+                await ses.execute(
+                    text("update eval_runs set summary = cast(:s as jsonb) where id = :r"),
+                    {"s": json.dumps(summary), "r": run_id},
+                )
+    finally:
+        await engine.dispose()
+    return 0
+
+
 async def failures_cmd(run_id: str) -> int:
     from filing_analyst.evals.failures import analyse_run, render
 
@@ -832,6 +907,10 @@ def build_parser() -> argparse.ArgumentParser:
     hc = sub.add_parser("handcheck")
     hc.add_argument("--run-id", required=True)
     hc.add_argument("--n", type=int, default=40)
+    rs = sub.add_parser("rescore")
+    rs.add_argument("--run-id", required=True)
+    rs.add_argument("--reason", default="")
+    rs.add_argument("--apply", action="store_true", help="write the new grades")
     cmp_ = sub.add_parser("compare")
     cmp_.add_argument("--a", required=True, help="baseline run id")
     cmp_.add_argument("--b", required=True, help="candidate run id")
@@ -872,6 +951,8 @@ def main() -> None:
         )
     if args.cmd == "failures":
         sys.exit(asyncio.run(failures_cmd(args.run_id)))
+    if args.cmd == "rescore":
+        sys.exit(asyncio.run(rescore_cmd(args.run_id, args.reason, args.apply)))
     if args.cmd == "followups":
         sys.exit(asyncio.run(followups_cmd(args.model)))
     if args.cmd == "nli-calibrate":
