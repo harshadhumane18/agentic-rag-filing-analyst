@@ -382,3 +382,106 @@ per-minute limit.
 The v0 file was rebuilt with the same command that made it on 2026-11-22 (`git show` of the
 committed file + one line replaced). These copies are in the session scratchpad until they move
 into the repo after this run.
+
+---
+
+## 2026-11-24 11:04 IST — Task 2: main run done; team-note run done; hybrid running
+
+**Main agent run `f5badb84-3a3d-407a-a1ed-4530e534b13c`: done** (2026-11-24 04:20:14 UTC, 145 of
+145 scored). Report `docs/reports/eval/2026-11-24-dev-agent.md`, failures
+`docs/reports/eval/2026-11-24-dev-agent-failures.md`.
+- Providers in the run window (`llm_calls`): nvidia nemotron reasoning ok 686 / 1,422,532 tokens,
+  error 369, cache_hit 104; groq qwen judge ok 49 / 48,479 tokens, error 7; groq gpt-oss-120b
+  judge_secondary ok 11 / 5,981 tokens. **Only nvidia and groq.**
+- Since the 2026-11-24 restart (03:49 UTC): NVIDIA 0 rate_limited, 0 timeout, 6 malformed (retried);
+  NVIDIA was active ~31 minutes, so the rate stayed at 20/min.
+
+**Eval config committed** (`6808faa`): `backend/config/llm.eval.yaml` (sha256
+`8db06b21860f…3775`) = `llm.yaml` (sha256 `1ac26f1711d2…2a2d`) with NVIDIA at 20 requests/min;
+a test enforces that it differs from `llm.yaml` only in `limits` and `max_attempts`. `llm.yaml` now
+paces `groq/qwen/qwen3.8-27b` at 8,000 tokens/min (test added). Same hashes inside the rebuilt image.
+Runs from here use `FA_LLM_CONFIG_PATH=config/llm.eval.yaml`.
+
+**Team-note run `735c8b94-c42f-4cc1-bb1f-4fabbe8270c3`: done** (2 questions, `--types team_note`,
+`--allow-same-family`, reasoning `groq/openai/gpt-oss-120b`, config `llm.eval.yaml`
+`8db06b21860f…3775`). Report `docs/reports/eval/2026-11-24-dev-teamnote.md` (it states
+"Same-family judging: judge_secondary shares the answer model's family").
+- correct 0 of 2: `team_note-005` abstained, `team_note-009` answered and judged wrong; leak_rate
+  0.00 (n=1).
+- Providers: groq gpt-oss-120b reasoning ok 8 / 13,962 tokens; groq qwen judge ok 1 / 624 tokens.
+  **Only groq.**
+
+**Bug found and fixed: `scripts.evals failures` read golden v1 for a v2 run** (`a1268ba`, TDD:
+1 new test failed first, then 126 eval unit tests pass; lint and unit tier 556 passed). v1 and v2
+reuse ids, so the first failures file said "10 of 145" with v1 question texts; regenerated it says
+**31 of 145 failed** (agrees with the report's correct 0.79):
+
+| Failure mode | Count | calculation | comparison | lookup | narrative |
+|---|---|---|---|---|---|
+| Answer drafted, every claim failed verification | 22 | 11 | | 8 | 3 |
+| Model judged the evidence insufficient | 6 | 3 | 1 | 1 | 1 |
+| Answered, judged incorrect or incomplete | 2 | | | | 2 |
+| Verified inputs, not the computed value | 1 | | 1 | | |
+
+**Hybrid full-tier run `a741a10a-c27e-425e-add1-6e36d2e5d4a0`: running** (dev, `--exclude-types
+team_note`, the pin set, `llm.eval.yaml`), started 05:31:34 UTC.
+
+---
+
+## 2026-11-24 11:16 IST — Hybrid run paused on Groq; eval config gives Groq 6 attempts
+
+- Hybrid run `a741a10a` paused at 05:44:16 UTC after 45 scored: `comparison-035`
+  `provider_unavailable` (`groq/qwen/qwen3.8-27b:rate_limited` ×3). Also `calculation-072` `error`
+  ("judge returned invalid JSON", Groq `bad_request` at 05:35:25 — once, even with 2000 tokens).
+  Both are redone on resume (`done` = scored only).
+- The client already paces the Qwen judge: its estimate per call is prompt chars/4 + 2000
+  (`_estimate_tokens`), while the hybrid run's Qwen calls averaged 624 input / 623 output tokens
+  (max 3,594 / 1,247; 15 calls, `llm_calls`). Groq still returned 429s; the cause on Groq's side is
+  not known (not measured).
+- `backend/config/llm.eval.yaml`: `providers.groq.max_attempts` 3 → 6 (speed only; test added,
+  failed first). Commit `4b8794f`; new sha256 `7e7215b311b2…6b29`, same inside the rebuilt image.
+- The resume loop (`scratchpad/resume-loop3.sh`, unit `fa-eval-hybrid-resume`) now uses the
+  committed config and waits 30 min only after an NVIDIA pause, 2 min after a Groq pause.
+
+Config used by hybrid run `a741a10a`: questions 1–45 `llm.eval.yaml` sha256
+`8db06b21860f…3775`; from 46 `7e7215b311b2…6b29`.
+
+---
+
+## 2026-11-24 12:54 IST — NVIDIA pause wait 30 → 5 minutes (owner)
+
+- Hybrid run `a741a10a`: NVIDIA paused it at 05:51, 06:31 and 07:06 UTC (rate_limited and
+  malformed replies), gaining ~11 questions per cycle with 30-minute waits (93 of 145 at 12:41 IST).
+- Owner (2026-11-24 12:5x IST): shorten the wait after an NVIDIA pause to 5 minutes. Loop
+  `scratchpad/resume-loop3.sh` changed (`sleep 1800` → `sleep 300`) and restarted as unit
+  `fa-eval-hybrid-resume2` at 12:54 IST. The stop rule (3 pauses in a row without progress) and the
+  2-minute Groq wait are unchanged.
+
+---
+
+## 2026-11-24 13:17 IST — Task 2 DONE except the smoke gate
+
+Done except the smoke gate (known stale since the judge fix, re-recorded in Task 7); the one
+excluded test is `tests/integration/test_smoke_gate.py::test_smoke_gate`.
+
+- Hybrid run `a741a10a` done 07:40:03 UTC: 143 scored, 2 `error` (`calculation-072` judge invalid
+  JSON; `lookup-064` NVIDIA 6 malformed replies). Providers: only nvidia and groq.
+- Report: `docs/reports/eval/2026-11-24-task2-dev-baseline.md` (against the bar, by type, paired
+  agent vs hybrid, latency split, tokens, providers, errors, config hashes). Run reports:
+  `2026-11-24-dev-agent.md`, `-dev-agent-failures.md`, `-dev-hybrid.md`, `-dev-teamnote.md`,
+  `-dev-agent-vs-hybrid.md`.
+- Headline (dev, context only): agent correct 0.79 [0.71, 0.85] (n=145) vs hybrid 0.26
+  [0.20, 0.34]; paired Δ +0.52 [+0.42, +0.62] (n=143). Below must-hit on dev: narrative, citation
+  precision, hit@10, abstention precision, latency p95 (72.7 s, 20 rpm).
+- Full test suite in parts (`scratchpad/test-parts-task2.log`), smoke gate deselected:
+
+| Part | Result |
+|---|---|
+| `make lint` | pass |
+| tests/unit | 556 passed |
+| tests/contract | 7 passed, 3 deselected |
+| tests/security | 44 passed, 3 skipped |
+| tests/integration/agent | 77 passed, 1 deselected |
+| tests/integration/llm | 2 passed |
+| tests/integration/retrieval | 14 passed, 1 deselected |
+| tests/integration/test_*.py | 172 passed, 2 deselected (incl. the smoke gate) |
