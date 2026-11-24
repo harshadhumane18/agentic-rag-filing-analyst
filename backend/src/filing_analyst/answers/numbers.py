@@ -94,6 +94,50 @@ def _close(expected: Decimal, got: Decimal, unit: str) -> bool:
     return abs(expected - got) <= max(RELATIVE_TOLERANCE * abs(expected), Decimal("0.01"))
 
 
+# A change word right before a figure gives it a sign when grading ("decreased by approximately
+# 5.61%" = -5.61). "fell to $383 billion" states a level ("to" breaks the link), and "higher" or
+# "lower" never sign a figure: comparison gaps are positive.
+_CHANGE_DOWN = (
+    r"fell|declin(?:ed|es?|ing)|decreas(?:ed|es?|ing)|dropp?(?:ed|s)?|shrank|shrinks?|contracted"
+    r"|down|(?:a\s+)?(?:decrease|decline|drop|fall|reduction)\s+of"
+)
+_CHANGE_UP = (
+    r"rose|rises?|grew|grows?|increas(?:ed|es?|ing)|climb(?:ed|s)?|expand(?:ed|s)?"
+    r"|up|(?:an?\s+)?(?:increase|rise|growth|gain)\s+of"
+)
+_CHANGE_WORD = re.compile(
+    rf"\b(?:(?P<down>{_CHANGE_DOWN})|(?P<up>{_CHANGE_UP}))(?:\s+by)?"
+    r"(?:\s+(?:approximately|about|roughly|around|nearly|almost|some|just|over|under))?\s*$",
+    re.I,
+)
+_MINUS_BEFORE = re.compile(r"(?<![\w.,)])[-\u2212]$")
+
+
+def graded_numbers(text: str) -> list[ParsedNumber]:
+    """Figures as the grader reads them: signed by a minus sign or by the change word right before
+    them. A figure whose sign and word disagree ("increased by -5%") is left out: it matches
+    nothing. extract_numbers (the verifier's and the gold locator's parser) is unchanged."""
+    out: list[ParsedNumber] = []
+    for m in _NUM.finditer(text):
+        parsed = extract_numbers(m.group(0))
+        if not parsed:
+            continue
+        n = parsed[0]
+        before = text[: m.start() + len(m.group(0)) - len(m.group(0).lstrip())]
+        minus = bool(_MINUS_BEFORE.search(before)) and n.value > 0
+        word = _CHANGE_WORD.search(before.rstrip("-\u2212").rstrip())
+        value = -n.value if minus else n.value
+        if word is not None:
+            wants_down = word.group("down") is not None
+            if (value < 0) != wants_down:
+                if value > 0 and wants_down:  # "decreased by 5.61%": the word gives the sign
+                    value = -value
+                else:  # the sign contradicts the word
+                    continue
+        out.append(ParsedNumber(value, n.unit))
+    return out
+
+
 def numeric_match(expected: NumericExpected, answer_text: str) -> bool:
     targets = [expected.value, *expected.alt_values]
     compatible = {expected.unit, None}
@@ -101,6 +145,6 @@ def numeric_match(expected: NumericExpected, answer_text: str) -> bool:
         compatible.add("USD")  # "1.2 billion shares" parses with a scale but no currency
     return any(
         n.unit in compatible and _close(t, n.value, expected.unit)
-        for n in extract_numbers(answer_text)
+        for n in graded_numbers(answer_text)
         for t in targets
     )
