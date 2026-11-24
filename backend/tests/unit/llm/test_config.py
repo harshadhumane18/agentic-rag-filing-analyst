@@ -99,3 +99,5 @@ def test_the_eval_config_holds_nvidia_to_the_owners_rate() -> None:
     ev = load_llm_config(CONFIG_DIR / "llm.eval.yaml")
     assert ev.limits["nvidia/nvidia/nemotron-3-ultra-550b-a55b"].requests_per_min == 20
     assert ev.limits["groq/qwen/qwen3.8-27b"].tokens_per_min == 8000
+    # Groq 429s the judge in bursts even under 8K tokens/min (hybrid dev run a741a10a, 2026-11-24)
+    assert ev.providers["groq"].max_attempts >= 6

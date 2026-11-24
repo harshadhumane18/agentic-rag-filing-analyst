@@ -9,6 +9,8 @@
 # - limits: nvidia/nvidia/nemotron-3-ultra-550b-a55b 35 -> 20 requests/min. The owner's cap for
 #   eval runs after NVIDIA's free tier throttled us on 2026-11-22 (~2-4 accepted calls a minute
 #   from 15:30 UTC). The owner may raise it to 30 after 60 minutes without a 429 or timeout.
+# - providers.groq.max_attempts 3 -> 6. Groq rate-limited the Qwen judge 3 times in a row in the
+#   hybrid dev run a741a10a (2026-11-24 05:44 UTC) although we pace it under 8,000 tokens/min.
 
 # LLM providers, model roles and as-if-paid prices. The ONLY place model ids live.
 #
@@ -23,7 +25,7 @@ providers:
     api_key_env: GROQ_API_KEY
     allows_private: true          # terms say API data is not used for training — cite in ADR-0003
     reasoning_effort: true        # gpt-oss: hidden reasoning counts against max_tokens
-    max_attempts: 3               # free tier: 8K tokens/min, so batch jobs hit short 429s
+    max_attempts: 6               # EVAL (llm.yaml: 3): Groq 429s the judge in bursts even under 8K tokens/min
     json_schema: true             # response_format json_schema, contract-tested 2026-10-28
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
