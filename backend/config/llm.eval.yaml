@@ -1,8 +1,9 @@
 # Eval-run copy of llm.yaml (freeze phase, owner 2026-11-24). It changes SPEED ONLY: request
 # pacing (`limits`) and retry counts (`max_attempts`). Providers, endpoints, privacy rules, model
 # routes and prices are identical to llm.yaml (enforced by
-# tests/unit/llm/test_config.py::test_the_eval_config_changes_speed_only), so a run's answers don't
-# depend on which of the two files it used. Use it with
+# tests/unit/llm/test_config.py::test_the_eval_config_changes_speed_only). Speed is not free of
+# effect: waits count against the agent's 90 s budget, so slower pacing can cause
+# `time_budget_exhausted` abstentions (corrected 2026-11-24). Use it with
 #   docker compose run ... -e FA_LLM_CONFIG_PATH=config/llm.eval.yaml worker python -m ...
 # and name the file and its sha256 in every run report.
 # Changes from llm.yaml:

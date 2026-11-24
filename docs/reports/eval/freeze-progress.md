@@ -611,3 +611,48 @@ Backups: `~/backups/filing-analyst-2026-11-24.bundle`, `-task3.bundle`, `-task4.
    judge from a third family (the plan's option), tested first, or accept 2 days?
 4. The 9 failing dev lookups fail verification after a correct fact lookup (e.g. `lookup-015`):
    look into it in Task 6, or leave it?
+
+---
+
+## 2026-11-24 23:08 IST — RESUMED (re-chunk + Task 6); corrections to earlier entries
+
+**Corrections to what I reported earlier (each now checked against data)**
+1. "9 failing lookups found the right fact, then failed verification" had not been verified. Checked
+   now: the facts store returns the exact gold value for all 9 (`scratchpad/factcheck.py`); 8 drafts in
+   `llm_cache` state the correct value and were removed by the verifier (015, 022, 050, 055, 073, 082,
+   100, 149); `lookup-138` timed out. `lookup-082` never called the fact tool.
+2. "The failing lookups use the right tickers" rested on a query filtered by the expected tickers, so it
+   proved nothing. Re-read without a ticker filter (all replies in each question's time window): right
+   in all 9. The ticker fix decision stands.
+3. "12 of 12 negative calculations lost to the sign bug": 11 were; `calculation-151` timed out. 14
+   calculations failed in Task 2 (11 verification, 3 time-outs).
+4. Task 3 credit: 10 calculations flipped to correct; 9 had been rejected by the verifier, and
+   `calculation-151` timed out before and passed on cached replies, so it is not credit for the fix.
+   KEEP still holds; the +0.26 includes that one question.
+5. "The eval config changes speed only, not answers" (report, progress file, `llm.eval.yaml` header) is
+   not fully true: waits count against the agent's 90 s budget. Report and header corrected
+   (comment only; new sha256 recorded with the next run).
+6. Commits after 749598f: 11, not 12.
+7. "Parser bug: NVDA split … may hold a restated value" (Task 4 findings): wrong guess. The store
+   returns 3.85, the gold value.
+- Checked and fine: the suite run in parts is complete (888 run + 1 excluded = 889 collected).
+
+**Task 5: deferred (owner).** The reason given ("both were measured earlier and didn't help, ADR-0008")
+doesn't match ADR-0008: keyword +0pp, but bge-reranker-base **+9pp** hit@10, off only for CPU latency.
+Recorded with the real numbers in FREEZE-PLAN.md. **Open question A:** keep the reranker deferred?
+
+**Re-chunk gate (2a): safe.** Golden v2 has no chunk ids. Facts match a table cell's value
+(`evals/locate.py` `_fact`), narrative questions a quoted passage in one chunk (`_section`); both are
+resolved again at scoring time. Caveat: more, smaller table chunks change how many chunks count as
+gold, so hit@10 before/after is compared with `gold_n` beside it.
+
+**Backup scope:** re-ingestion deletes and recreates `documents`, cascading to `sections`,
+`filing_tables` and `chunks` (chunk-only dumps could not be restored). Backup = the whole database.
+Counts before: documents 395, sections 4,743, filing_tables 31,058, filings 392, chunks 175,534,
+xbrl_facts 977,306. Side effect to know: citations stored with old answers point at old chunk ids.
+
+**2b Backup + restore test (23:14 IST): passed.** `~/backups/fa-db-2026-11-24-pre-rechunk.dump`
+(pg_dump -Fc of the whole DB, 459,228,375 bytes, sha256 `23f1d945aac5…d8ba`, 47.6 s). Full restore into
+a scratch DB: counts and checksums of documents, sections, filing_tables, chunks, filings equal live.
+Rollback rehearsed there (`~/backups/rollback-rechunk.sh <db>`: truncates the four tables, restores only
+them; 3 min 22 s): equal to live again, eval tables untouched. Scratch DB dropped.

@@ -275,6 +275,13 @@ formulas), and 10% gave inputs without the computed value.
 **Stop.**
 
 ### Task 5: Fix B2 — re-test the switched-off stages
+> **Note (2026-11-24): deferred by the owner; not run in the freeze.** Earlier measurements
+> (ADR-0008, golden v1, CPU): keyword search +0pp hit@10 (0.29 → 0.29, +298 ms); rerank MiniLM +2pp
+> (+882 ms); **rerank bge-reranker-base +9pp** (0.29 [0.22, 0.38] → 0.38 [0.30, 0.48]) at p95 6.8 s on
+> CPU, left off for latency, with "on the GPU worker it's likely affordable". So the reranker was
+> not shown to be useless; the owner's message gave "both didn't help" as the reason, which ADR-0008
+> doesn't say. Open question for the owner in `freeze-progress.md`.
+
 1. Real BM25 keyword search (in-process `bm25s` over the prefiltered candidates) in place of
    `ts_rank_cd`, then retune RRF `fusion_k` (M13.4).
 2. Reranker `BAAI/bge-reranker-base`: try the laptop GPU (onnxruntime-gpu), and on CPU top 15

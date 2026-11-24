@@ -145,8 +145,19 @@ don't add up to the total.
 | `a741a10a` | 1–45 | `backend/config/llm.eval.yaml` @ 6808faa | `8db06b21860f…3775` |
 | `a741a10a` | 46–145 | `backend/config/llm.eval.yaml` @ 4b8794f | `7e7215b311b2…6b29` |
 
-The files differ only in request pacing and retry counts (speed), never in which model answers or
-what it is asked, so the runs stay comparable.
+The files differ only in request pacing and retry counts, never in which model answers or what it is
+asked.
+
+> **Correction (2026-11-24, evening).** This section first said the files change speed only, so the
+> runs stay comparable. That was not checked and is not fully true: waits and retries inside an LLM
+> call count against the agent's 90 s budget (`agent/nodes.py` `_within`), so pacing, retries and
+> NVIDIA throttling can turn an answer into a `time_budget_exhausted` abstention. 6 of the 145 agent
+> answers ended that way; `comparison-140` saw 29 NVIDIA errors. The code also changed between
+> questions 96 and 97 (judge, grader, retry waits; `numeric_match` re-graded the first 96 with 0
+> changes).
+>
+> Also corrected: of the 12 negative-change calculations, **11** were removed by the verifier and 1
+> (`calculation-151`) timed out; 14 calculations failed in all (11 verification, 3 time-outs).
 
 ## Code changed during Task 2 (all committed, not pushed)
 
