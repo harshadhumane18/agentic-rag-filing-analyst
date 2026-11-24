@@ -76,6 +76,7 @@ prices:
 limits:
   groq/openai/gpt-oss-120b: {requests_per_min: 30, tokens_per_min: 8000}
   groq/openai/gpt-oss-20b: {requests_per_min: 30, tokens_per_min: 8000}
+  groq/qwen/qwen3.8-27b: {requests_per_min: 30, tokens_per_min: 8000}  # Groq header x-ratelimit-limit-tokens 8000 (2026-11-22)
   gemini/gemini-flash-latest: {requests_per_min: 10}
   gemini/gemini-flash-lite-latest: {requests_per_min: 15}
   "openrouter/openai/gpt-oss-120b:free": {requests_per_min: 20}

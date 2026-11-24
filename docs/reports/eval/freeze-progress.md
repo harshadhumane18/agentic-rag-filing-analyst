@@ -330,3 +330,55 @@ is re-recorded (plan Task 7). Open question 4 now reads: re-record the smoke gat
 Task 2 is marked done, or leave Task 2 "done except the smoke gate"?
 
 NVIDIA rate log: 09:19 IST 20 requests/min (start of the resumed run, `scratchpad/llm-eval.yaml`).
+
+---
+
+## 2026-11-24 09:30 IST — Commits; Groq per-minute pause; Qwen pacing in the eval config
+
+**Committed** (checks per time-saver 3, on the tree with all three changes; the changes touch
+separate files): `make lint` pass; `tests/unit` 552 passed; `tests/integration/llm` +
+`tests/integration/test_eval_runner.py` 6 passed.
+```
+7594f8b docs: freeze progress log; owner's 2026-11-24 time savers in the plan
+1017cde fix(llm): growing, jittered waits after a 429 or timeout without Retry-After
+8d2ece4 fix(evals): grade a change's sign from its words or minus sign
+9a2eb9a fix(evals): give the judge room to reason before its JSON (max_tokens 2000)
+```
+The Task 3 code is still in `stash@{0}` (out of the baseline).
+
+**Pause at 03:52:45 UTC (102 scored)**: `groq/qwen/qwen3.8-27b:rate_limited` ×3. A 16-token Groq
+call right after: HTTP 200, `x-ratelimit-remaining-tokens: 7981` of 8000, remaining requests 999 of
+1000 — the per-minute limit, not the daily one. The eval-only config copy
+(`scratchpad/llm-eval.yaml`, not the repo) now also paces the Qwen judge at Groq's published
+limit: `groq/qwen/qwen3.8-27b: {requests_per_min: 30, tokens_per_min: 8000}`, so the client
+waits instead of drawing 429s. The loop was restarted at once (unit `fa-eval-main-resume2`)
+instead of waiting 30 minutes: the 30-minute rule is for NVIDIA failures, this was Groq's
+per-minute limit.
+
+---
+
+## 2026-11-24 — Owner's answers on the smoke gate and the eval config
+
+- **Smoke gate:** not re-recorded early. Each task's full `make test` runs with only
+  `tests/integration/test_smoke_gate.py::test_smoke_gate` excluded, and the task is reported as
+  "done except the smoke gate (known stale since the judge fix, re-recorded in Task 7)". Any other
+  failing test means the task is not done.
+- **Eval config:** at a safe point between runs, the eval-only copy moves into the repo as a
+  committed file (`backend/config/llm.eval.yaml`, a comment on each change), and the Qwen limit
+  (8,000 tokens/min, Groq's published figure) goes into the main `llm.yaml` too, with a test.
+  Every run report names the config file used and its hash. The copy changes speed only (request
+  pacing and retry counts), never which model answers or what it is asked, so runs made with it
+  stay valid.
+
+**LLM config used by run `f5badb84` (sha256 of the file, `sha256sum`)**
+
+| When (UTC) | Questions | Config file | sha256 |
+|---|---|---|---|
+| 2026-11-22 14:55–15:39 | 1–55 | `backend/config/llm.yaml` @ 749598f (in the image) | `dbd2ac2f6b23…84fe` |
+| 2026-11-22 15:40–16:33 | 56–96 | copy, nvidia `max_attempts` 3 → 8 ("v0") | `92bfeb05d013…1b30` |
+| 2026-11-24 03:49–03:52 | 97–102 | copy of llm.yaml @ 1017cde + nvidia 20 rpm ("v1") | `509f8b8fd428…83d2` |
+| 2026-11-24 03:59– | 103– | v1 + Qwen 8,000 tokens/min ("v2") | `254e04d53c06…2e13` |
+
+The v0 file was rebuilt with the same command that made it on 2026-11-22 (`git show` of the
+committed file + one line replaced). These copies are in the session scratchpad until they move
+into the repo after this run.

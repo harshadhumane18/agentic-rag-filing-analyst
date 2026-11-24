@@ -1,0 +1,95 @@
+# Eval-run copy of llm.yaml (freeze phase, owner 2026-11-24). It changes SPEED ONLY: request
+# pacing (`limits`) and retry counts (`max_attempts`). Providers, endpoints, privacy rules, model
+# routes and prices are identical to llm.yaml (enforced by
+# tests/unit/llm/test_config.py::test_the_eval_config_changes_speed_only), so a run's answers don't
+# depend on which of the two files it used. Use it with
+#   docker compose run ... -e FA_LLM_CONFIG_PATH=config/llm.eval.yaml worker python -m ...
+# and name the file and its sha256 in every run report.
+# Changes from llm.yaml:
+# - limits: nvidia/nvidia/nemotron-3-ultra-550b-a55b 35 -> 20 requests/min. The owner's cap for
+#   eval runs after NVIDIA's free tier throttled us on 2026-11-22 (~2-4 accepted calls a minute
+#   from 15:30 UTC). The owner may raise it to 30 after 60 minutes without a 429 or timeout.
+
+# LLM providers, model roles and as-if-paid prices. The ONLY place model ids live.
+#
+# Data rule (spec §12, ADR-0003): allows_private=false providers never see user-originated data.
+# Groq + Gemini model ids checked against each provider's live /models list on 2026-10-26, and
+# contract-tested (tool calls, JSON mode, JSON Schema) — see tests/fixtures/llm. OpenRouter/Ollama ids are
+# unverified (no key / not running); verify before relying on them.
+
+providers:
+  groq:
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    allows_private: true          # terms say API data is not used for training — cite in ADR-0003
+    reasoning_effort: true        # gpt-oss: hidden reasoning counts against max_tokens
+    max_attempts: 3               # free tier: 8K tokens/min, so batch jobs hit short 429s
+    json_schema: true             # response_format json_schema, contract-tested 2026-10-28
+  gemini:
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    allows_private: false         # free tier may use prompts to improve products
+    reasoning_effort: true        # OpenAI-compat maps it to the thinking budget
+    json_schema: true             # contract-tested 2026-10-28
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    allows_private: false         # :free routes may log prompts
+  nvidia:
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY
+    allows_private: false         # API Trial ToS §3: inputs/outputs may be used "to improve NVIDIA products
+                                  # and services, including AI models"; §2: no confidential information
+    reasoning_effort: true        # nemotron-3-ultra accepted reasoning_effort=low (2026-11-22 test call)
+    json_schema: true             # nemotron-3-ultra: valid json_schema output (2026-11-22 test call)
+    timeout_s: 60                 # some NVIDIA-hosted models hang; fail instead of waiting
+    max_attempts: 6               # free tier throttles in bursts, no Retry-After: waits 1-2, 2-4 .. 15-30 s
+  ollama:
+    base_url: http://ollama:11434/v1
+    api_key_env: null
+    allows_private: true          # local
+    timeout_s: 120
+    json_schema: true             # constrained decoding; contract-tested 2026-10-28
+
+roles:
+  reasoning:                      # planner + answer
+    - {provider: groq, model: openai/gpt-oss-120b}
+    - {provider: gemini, model: gemini-flash-latest}
+    - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
+    - {provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b}   # eval answer model (pinned); last, so live fallback order is unchanged
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
+  fast:                           # rewrite, classify
+    - {provider: groq, model: openai/gpt-oss-20b}
+    - {provider: gemini, model: gemini-flash-lite-latest}
+    - {provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b}   # eval runs reach fast calls via the reasoning pin
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
+  judge:
+    - {provider: groq, model: openai/gpt-oss-120b}
+    - {provider: groq, model: openai/gpt-oss-20b}       # separate daily quota
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}  # local, private-safe, no quota
+    - {provider: openrouter, model: "openai/gpt-oss-120b:free"}
+  judge_secondary:                # must be a different model family from `judge`
+    - {provider: gemini, model: gemini-flash-latest}
+    - {provider: groq, model: openai/gpt-oss-120b}      # eval second judge (pinned; main judge is Qwen)
+    - {provider: ollama, model: "qwen2.5:7b-instruct"}
+
+# USD per 1M tokens, approximate public list prices — used ONLY for as-if-paid cost reporting.
+prices:
+  groq/openai/gpt-oss-120b: {input_per_mtok: 0.15, output_per_mtok: 0.75}
+  groq/openai/gpt-oss-20b: {input_per_mtok: 0.10, output_per_mtok: 0.50}
+  gemini/gemini-flash-latest: {input_per_mtok: 0.30, output_per_mtok: 2.50}
+  gemini/gemini-flash-lite-latest: {input_per_mtok: 0.10, output_per_mtok: 0.40}
+  "openrouter/openai/gpt-oss-120b:free": {input_per_mtok: 0.15, output_per_mtok: 0.75}
+  "ollama/qwen2.5:7b-instruct": {input_per_mtok: 0.0, output_per_mtok: 0.0}
+  nvidia/nvidia/nemotron-3-ultra-550b-a55b: {input_per_mtok: 0.0, output_per_mtok: 0.0}  # free trial
+
+# Free-tier quotas per model (M11): calls wait for them instead of drawing 429s. Approximate
+# published figures; Groq's x-ratelimit-* response headers correct the estimate on every call.
+limits:
+  groq/openai/gpt-oss-120b: {requests_per_min: 30, tokens_per_min: 8000}
+  groq/openai/gpt-oss-20b: {requests_per_min: 30, tokens_per_min: 8000}
+  groq/qwen/qwen3.8-27b: {requests_per_min: 30, tokens_per_min: 8000}  # Groq header x-ratelimit-limit-tokens 8000 (2026-11-22)
+  gemini/gemini-flash-latest: {requests_per_min: 10}
+  gemini/gemini-flash-lite-latest: {requests_per_min: 15}
+  "openrouter/openai/gpt-oss-120b:free": {requests_per_min: 20}
+  nvidia/nvidia/nemotron-3-ultra-550b-a55b: {requests_per_min: 20}  # EVAL: owner's cap (llm.yaml: 35)
