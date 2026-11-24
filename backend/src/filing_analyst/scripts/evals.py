@@ -522,7 +522,7 @@ async def report(run_id: str) -> int:
 
 
 async def failures_cmd(run_id: str) -> int:
-    from filing_analyst.evals.failures import analyse, render
+    from filing_analyst.evals.failures import analyse_run, render
 
     s = get_settings()
     if s.db_worker_url is None:
@@ -532,7 +532,9 @@ async def failures_cmd(run_id: str) -> int:
         async with tenant_session(make_sessionmaker(engine), tenant_id=None, user_id=None) as ses:
             run_row = (
                 await ses.execute(
-                    text("select pipeline, tier, pins from eval_runs where id = :r"),
+                    text(
+                        "select pipeline, tier, pins, golden_version from eval_runs where id = :r"
+                    ),
                     {"r": run_id},
                 )
             ).one()
@@ -554,7 +556,7 @@ async def failures_cmd(run_id: str) -> int:
     pins = run_row.pins or {}
     models = ", ".join(f"{k}: {v['provider']}/{v['model']}" for k, v in sorted(pins.items()))
     run_info = {"id": run_id, "pipeline": run_row.pipeline, "tier": run_row.tier}
-    failures = analyse(load_golden(VERSION), [dict(r) for r in rows])
+    failures = analyse_run(run_row.golden_version, [dict(r) for r in rows])
     sys.stdout.write(render(failures, len(rows), {**run_info, "models": models or "auto"}))
     return 0
 

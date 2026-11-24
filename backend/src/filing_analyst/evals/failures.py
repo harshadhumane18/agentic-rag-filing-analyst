@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from filing_analyst.evals.golden import AbstainExpected, Question
+from filing_analyst.evals.golden import AbstainExpected, Question, load_golden
 
 GUARD_REASONS = {"advice", "out_of_scope", "prompt_injection", "invalid_input", "not_in_corpus"}
 
@@ -76,6 +76,11 @@ def analyse(questions: list[Question], rows: list[dict[str, Any]]) -> list[Failu
             Failure(q, mode, None if hit is None else hit > 0, " ".join(detail.split())[:180])
         )
     return out
+
+
+def analyse_run(golden_version: str, rows: list[dict[str, Any]]) -> list[Failure]:
+    """analyse() against the golden set the run used (v1 and v2 reuse question ids)."""
+    return analyse(load_golden(golden_version), rows)
 
 
 def render(failures: list[Failure], total: int, run: dict[str, Any]) -> str:
