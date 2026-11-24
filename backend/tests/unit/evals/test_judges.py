@@ -87,6 +87,17 @@ async def test_judge_contract_and_routing() -> None:
     )
 
 
+async def test_the_judge_has_room_to_reason_before_its_json() -> None:
+    # Reasoning judges (Groq qwen3.8-27b) spent ~560 reasoning tokens on a real verdict;
+    # at max_tokens=400 the JSON was never written and Groq returned json_validate_failed.
+    llm = FakeLlm(
+        {"key_points": [True], "faithful": True, "unsupported_claims": [], "rationale": "ok"}
+    )
+    await judge_answer(llm, NARR, output("Subscriptions drove growth."), role="judge")  # type: ignore[arg-type]
+    req, _ = llm.calls[0]
+    assert req.max_tokens == 2000
+
+
 async def test_unparseable_judge_raises() -> None:
     with pytest.raises(ValueError):
         await judge_answer(FakeLlm("nope"), NARR, output("x"), role="judge")  # type: ignore[arg-type]

@@ -133,7 +133,8 @@ async def judge_answer(
             Message(role="user", content=_prompt(q, out)),
         ],
         response_format="json_object",
-        max_tokens=400,
+        # Reasoning judges spend their reasoning tokens from this budget before the JSON.
+        max_tokens=2000,
         reasoning_effort="low",
     )
     try:
