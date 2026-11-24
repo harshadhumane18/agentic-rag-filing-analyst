@@ -536,3 +536,78 @@ Done except the smoke gate (known stale since the judge fix, re-recorded in Task
 (`scratchpad/test-parts-task3.log`): make lint pass; unit 569; contract 7 (3 deselected); security
 44 (3 skipped); integration agent 77 (1 deselected); llm 2; retrieval 14 (1 deselected);
 top-level 172 (2 deselected, incl. the smoke gate). Backup bundle below.
+
+---
+
+## 2026-11-24 14:11 IST — Task 4 (search fixes): no change kept; re-chunk left for the owner's go
+
+All measurements on the free retrieval tier, hybrid, golden v2 dev, all 147 questions (115
+scorable), 0 LLM calls, paired against `3f742b55-4940-4827-b85f-5dea52cde8e9` (same code without
+the change).
+
+| Step | Data | Result | Decision |
+|---|---|---|---|
+| 1 Ticker fix | Cached tool calls of the 9 failing dev lookups (`f5badb84`) use the right tickers (`NVDA`, `KR`, `COP`, …); no failing dev question involves a wrong ticker | nothing to improve on dev | **not built** (keep rule could never say KEEP) |
+| 2 Re-chunk / re-embed | — | skipped (owner) | see below |
+| 3a Q4 → FY 10-K | 0 dev questions mention Q4 | nothing to measure on dev | **not built** |
+| 3b Relax section → period/form → year when nothing is found | 11 dev questions returned 0 chunks: `narrative-020` + 10 unanswerable; run `161f21fd-0b59-4c8a-8424-f6137f0c58e3` (TDD, 2 tests failed first) | all hit@10 0.19 → 0.19 (+0.00, n=115); narrative 0.29 → 0.29 (n=7); `narrative-020` still a miss; now every question returns 8 chunks incl. the 10 unanswerable | **DROP** (reverted): no gain, and it feeds unanswerable questions chunks |
+| 4 Comparison decomposition independent of rewrite | run `05174052-885d-4106-af4b-74593bd23c7f` (TDD, 1 test failed first) | comparison hit@10 0.00 → 0.00 (n=25); recall@10 −0.02 [−0.08, +0.04]; all hit@10 +0.00 | **DROP** (reverted) |
+
+Findings for the owner:
+- `narrative-020` asks about fiscal 2021; the corpus has EOG filings from 2022 (FY2022 10-K holds
+  the 2021 column), so the year filter finds nothing. Relaxing finds chunks but not the gold one.
+- Comparison hit@10 is 0.00 in every run (n=25): gold is located in XBRL-fact table chunks that
+  search doesn't rank; the agent answers comparisons from `get_financial_fact` instead (0.94).
+- The 9 failing dev lookups fail verification after a correct fact lookup (e.g. `lookup-015` NVDA
+  FY2022 diluted EPS, expected 3.85; NVDA split its shares since, so "latest" XBRL may hold a
+  restated value) — not measured; a possible Task 6-style follow-up, not a search fix.
+
+**Re-chunk / re-embed (step 2): what it would need** (not started; owner's go first)
+- Scope: strategy `section_tables` (the default): 140,272 chunks, 39,669 of them tables, from 395
+  documents; embeddings live in `chunks.embedding` (vector(384), `BAAI/bge-small-en-v1.5`,
+  fastembed/ONNX). Change: table chunks budgeted in tokens (~350) instead of 1,600 characters, and
+  the heading path added to `embed_text` (M13.3).
+- Backup first (time saver 2): `pg_dump` of `chunks` (and the tables that reference it), then a
+  test restore into a scratch database.
+- Time: CPU embedding measured at **8.6 chunks/s** (500 real chunks, avg 1,122 chars, 58.0 s, worker
+  container) → about 4.5 h for 140,272 chunks [EST], more if smaller table chunks add chunks;
+  plus parsing time (not measured). A `filing-analyst-backend:gpu` image (2026-10-26) exists: try it
+  first for a few minutes.
+- Then re-run the retrieval tier (all dev) and keep only if hit@10 improves.
+
+Task 4 done except the smoke gate (known stale since the judge fix, re-recorded in Task 7);
+excluded test `tests/integration/test_smoke_gate.py::test_smoke_gate`. Full suite in parts
+(`scratchpad/test-parts-task4.log`): make lint pass; unit 569; contract 7 (3 deselected); security
+44 (3 skipped); integration agent 77 (1 deselected); llm 2; retrieval 14 (1 deselected); top-level
+172 (2 deselected, incl. the smoke gate). No code change in Task 4 (both measured changes reverted).
+
+---
+
+## 2026-11-24 14:16 IST — STOPPED after Task 4 (as instructed)
+
+**Done**
+- Task 2 (dev baseline): done except the smoke gate. Report
+  `docs/reports/eval/2026-11-24-task2-dev-baseline.md`. Agent 0.79 correct vs hybrid 0.26 on dev;
+  paired +0.52 [+0.42, +0.62] (n=143).
+- Task 3 (calculation fix): **KEPT** — calculation 0.63 → 0.89, +0.26 [+0.13, +0.39] (n=38),
+  comparison unchanged (n=34). Committed `472b815`.
+- Task 4 (search fixes): nothing kept — ticker fix and Q4 mapping had no target on dev; relaxation
+  and decomposition measured, no gain, reverted. Re-chunk (step 2) left for the owner's go, with
+  its needs written above.
+
+**Committed** (branch `m13-freeze`, not pushed; `git log --oneline` after this entry is committed):
+`9a2eb9a` judge max_tokens · `8d2ece4` sign-aware grading · `1017cde` retry waits · `7594f8b` docs ·
+`6808faa` eval config · `a1268ba` failures golden fix · `4b8794f` Groq attempts · `ad9f4b5` Task 2
+reports · `472b815` Task 3 fix · `f76dcbd` Task 3 reports · and the Task 4 docs commit.
+Backups: `~/backups/filing-analyst-2026-11-24.bundle`, `-task3.bundle`, `-task4.bundle` (verified).
+
+**Left (not started)**: Task 4 step 2 (re-chunk, owner's go), Tasks 5–11.
+
+**Questions for the owner**
+1. Re-chunk/re-embed (Task 4 step 2): go or no-go? About 4.5 h on CPU [EST], backup first.
+2. NVIDIA keeps throttling (pauses every ~5–10 min at 20 requests/min, plus malformed replies).
+   Task 8's agent run (396 questions) may take 5–8 h [EST]. Run it overnight?
+3. The Qwen judge needs ~400K tokens for Task 8 [EST] (2 days at 200K/day). Try an NVIDIA-hosted
+   judge from a third family (the plan's option), tested first, or accept 2 days?
+4. The 9 failing dev lookups fail verification after a correct fact lookup (e.g. `lookup-015`):
+   look into it in Task 6, or leave it?
