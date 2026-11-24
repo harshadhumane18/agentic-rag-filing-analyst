@@ -173,13 +173,13 @@ Measured on golden **v2, test split**, with the pin set. v1 numbers are not comp
 | Lookup correct | 0.50 | 0.80 | 0.90 |
 | Calculation correct | 0.11 | 0.55 | 0.70 |
 | Comparison correct | 0.12 | 0.50 | 0.65 |
-| Narrative correct | 0.15 | 0.50 (beats hybrid) | 0.60 |
+| Narrative correct (owner, 2026-11-24: "beats hybrid" dropped; dev hybrid was 0.38 on n=8, too small to compare) | 0.15 | 0.50 | 0.60 |
 | Citation precision | 0.38 | 0.70 | 0.80 |
 | hit@10 | 0.24 | 0.45 | 0.55 |
 | Abstention recall | 0.93 | 0.90 | 0.95 |
 | Abstention precision | 0.28 | 0.60 | 0.75 |
 | Latency p95 | 90 s | ≤ 20 s | ≤ 12 s |
-| Agent vs hybrid (paired) | — | CI above 0 overall | CI above 0 on every type |
+| Agent vs hybrid (paired), **measured on dev, pre-tuning** (owner, 2026-11-24) | — | CI above 0 overall | CI above 0 on every type |
 
 A missed bar is reported with its reason. It is not a reason to re-run the test split.
 
@@ -281,6 +281,12 @@ formulas), and 10% gave inputs without the computed value.
 > CPU, left off for latency, with "on the GPU worker it's likely affordable". So the reranker was
 > not shown to be useless; the owner's message gave "both didn't help" as the reason, which ADR-0008
 > doesn't say. Open question for the owner in `freeze-progress.md`.
+> **Update (owner, 2026-11-24): one timeboxed reranker try** (max ~2 h), after the re-chunk is decided:
+> bge-reranker-base on the GPU, retrieval tier, all dev. KEEP only if hit@10 improves **and** it adds
+> at most 1 s to the retrieval step's p95. Also measure CPU top-15 and record it (what a no-GPU
+> deployment would get). If it doesn't qualify: deferred, with the real numbers. BM25 stays deferred.
+> **Result (2026-11-25): kept, GPU only.** hit@10 0.19 → 0.23 (+0.03 [−0.03, +0.10], not distinguishable from
+> 0), p95 +624 ms. CPU top 15: 0.23 at +3.2 s, off. See ADR-0008's addendum.
 
 1. Real BM25 keyword search (in-process `bm25s` over the prefiltered candidates) in place of
    `ts_rank_cd`, then retune RRF `fusion_k` (M13.4).
@@ -312,6 +318,14 @@ Prompts changed, so the recorded fixtures and baseline are stale.
 **Stop.**
 
 ### Task 8: The final run (test split, once)
+> **Note (owner, 2026-11-24): agent only on test.** Replaces step 2 and the "naive + hybrid + agent"
+> line in the 2026-11-24 time-savers note. Run the **agent only** on the test split (all 396: the main
+> run plus the team-note run). No naive or hybrid answer runs on test. Agent vs hybrid is reported
+> from the Task 2 dev runs (`f5badb84` vs `a741a10a`, before any tuning of the agent), labelled
+> "dev, pre-tuning". Naive vs hybrid *search* may be shown with the free retrieval tier on test.
+> Recorded with it: the dev result was already known (+0.52 [+0.42, +0.62]) when this row moved to
+> dev, so the row is a report, not a test.
+
 1. Confirm the bar in section 2 is unchanged. Record the commit sha being measured.
 2. Run naive, hybrid and agent on `--golden v2 --split test` with the pin set and
    `--exclude-types team_note`, plus the labelled team-note run for each (section 1). Resume on

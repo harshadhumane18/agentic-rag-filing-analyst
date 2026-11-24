@@ -9,6 +9,7 @@ services:
         EMBED_DEVICE: cuda
     environment:
       FA_EMBEDDING_DEVICE: cuda
+      FA_RETRIEVAL_CONFIG_PATH: config/retrieval.gpu.yaml  # reranker on
       # embedding is ~40x faster on the GPU, so HTML parsing (CPU, one core per job) is the
       # bottleneck: run more jobs at once. 4 leaves most cores free for the desktop.
       FA_WORKER_CONCURRENCY: "4"

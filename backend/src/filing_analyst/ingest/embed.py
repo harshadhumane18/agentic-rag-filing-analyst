@@ -64,7 +64,7 @@ def _preload_cuda() -> None:
         ort.preload_dlls()
 
 
-def _session_providers(model: TextEmbedding) -> list[str]:
+def _session_providers(model: object) -> list[str]:
     session = getattr(getattr(model, "model", None), "model", None)
     return list(session.get_providers()) if session is not None else []
 

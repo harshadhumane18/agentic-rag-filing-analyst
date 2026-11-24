@@ -49,3 +49,15 @@ def test_retrieved_chunk_reexport() -> None:
     from filing_analyst.retrieval.types import RetrievedChunk as B
 
     assert A is B
+
+
+def test_the_gpu_retrieval_config_only_turns_the_reranker_on() -> None:
+    from pathlib import Path
+
+    from filing_analyst.retrieval.types import load_retrieval_config
+
+    root = Path(__file__).resolve().parents[3] / "config"
+    cpu = load_retrieval_config(root / "retrieval.yaml").model_dump()
+    gpu = load_retrieval_config(root / "retrieval.gpu.yaml").model_dump()
+    assert (cpu.pop("rerank"), gpu.pop("rerank")) == (False, True)
+    assert cpu == gpu and gpu["rerank_model"] == "BAAI/bge-reranker-base"

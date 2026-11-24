@@ -656,3 +656,96 @@ xbrl_facts 977,306. Side effect to know: citations stored with old answers point
 a scratch DB: counts and checksums of documents, sections, filing_tables, chunks, filings equal live.
 Rollback rehearsed there (`~/backups/rollback-rechunk.sh <db>`: truncates the four tables, restores only
 them; 3 min 22 s): equal to live again, eval tables untouched. Scratch DB dropped.
+
+**Task 8 change (owner, 2026-11-24 23:27 IST; not acted on now).** Agent only on the test split (all 396: main run +
+team-note run); no naive or hybrid answer runs on test. Agent vs hybrid = the Task 2 dev comparison
+(`f5badb84` vs `a741a10a`), labelled "dev, pre-tuning"; naive vs hybrid search may use the free
+retrieval tier on test. FREEZE-PLAN.md updated (bar row + Task 8 note).
+- For the write-up: the dev agent-vs-hybrid result was known before the bar row moved to dev, so it
+  is a reported comparison, not a pre-registered test. "Pre-tuning" = before Tasks 3–6; the LLM client
+  and grader did change during `f5badb84` (see the Task 2 report).
+- **Open question B:** the bar's "Narrative correct: must hit 0.50 (beats hybrid)" needs a hybrid
+  number; compare with dev hybrid (0.38, n=8), or drop "(beats hybrid)"?
+
+**2c/2d Re-chunk running** (code test-first, uncommitted: table pieces ≤ 350 tokens by the embedder's own
+tokenizer, nearest heading in `section_tables` `embed_text`, `PARSER_VERSION` 3 → 4; 573 unit tests pass,
+4 new tests failed first; `test_ingest_pipeline` + `test_fastembed_model` 15 passed). Dry run on 24 filings,
+nothing written (`scratchpad/dryrun.py`): document text identical 24/24, prose + summary text identical
+24/24, table chunks 2,594 → 3,326, table chunks over the embedder's limit 392 → 0. All 392 filings are
+cached on disk (no SEC download). GPU image rebuilt (5 min 51 s; "a few minutes" was exceeded by a
+little): CUDA works, 864.7 chunks/s vs 8.6 on CPU. Started 23:25:52 IST, 392 ingest jobs.
+
+**Owner's answers (2026-11-24 23:31 IST).** A: one timeboxed reranker try (~2 h) after the re-chunk is decided (GPU,
+retrieval tier, all dev; KEEP only if hit@10 improves and p95 grows ≤ 1 s; also record CPU top-15).
+B: "(beats hybrid)" dropped from the narrative bar row (0.50 / 0.60 kept; dev hybrid 0.38, n=8). Both in
+FREEZE-PLAN.md.
+
+## 2026-11-24 23:31 IST — Task 6 analysis and code while the re-chunk runs (uncommitted, unit tests only, no runs)
+
+| Failure group (baseline `f5badb84`; Task 3 run where it re-asked) | n | Cause | Evidence | Action |
+|---|---|---|---|---|
+| lookups 015, 022, 050, 073, 100, 149 | 6 | figure check passes on the fact; the masked-NLI check on extra cited passages is what is left | **by elimination; not confirmed** (the passages must be replayed) | fix V1, V2 |
+| narrative 016, 021 | 2 | NLI "contradiction" 0.967–0.996 from sentences unrelated to the figure | real model on the gold passages | fix V1 |
+| calculation-135, comparison-143 | 2 | "66" in "Phillips 66" read as a figure | draft + code | fix V3 |
+| lookup-082 | 1 | "13 weeks" read as a figure | code on the real draft | fix V3 |
+| calculation-130 | 1 | `sqrt(E2/E1) - 1` (a ratio) stated as a percent | cached tool call + code | fix V4 |
+| lookup-055 | 1 | "net cash used … $33,536 million" vs -33,536; the grader would not accept it either | draft + code | none; question C2 |
+| narrative-003 | 1 | NLI gives a near-verbatim claim 0.011 entailment | real model | none: no safe threshold |
+| narrative 005 / 020 | 2 | another real acquisition / number without its components | drafts + judge | none small enough |
+| time-outs (calc 045, 071, comparison-140, lookup-138, narrative-011) | 5 | 90 s budget (model time, NVIDIA errors) | `llm_calls` | none (owner: no latency work) |
+
+- Abstention precision 0.33 (42 abstentions, 14 right): the 28 false ones are 22 verifier removals and
+  6 others, the 6 being the baseline's `time_budget_exhausted` answers.
+- **Citation precision 0.36 is mostly a metric artefact:** fact and calculation citations count only when
+  the judge sampled the question. Judged 0.944 (n=36), not judged 0.050 (n=67) (`eval_results`). No
+  citation fix made; the metric is not changed. **Open question C1:** report citation precision on judged
+  answers only, from now on? (a measurement change)
+- **Open question C2:** may the grader/verifier read "net cash used in …" / "net loss of …" as negative?
+- Fixes (each test-first; adversarial cases included; 579 unit tests pass, ruff and mypy clean):
+  V1 a figure is judged only against sentences that show it (correct claims: contradiction ≤ 0.334 and
+  ≤ 0.007; same claim with the wrong direction: 0.987, still removed); V2 a figure that is exactly the
+  XBRL fact of the one metric and year the claim names, with no change word, skips the passage check;
+  V3 digits in known company names and "N weeks/months ended" aren't figures; V4 a ratio calculation
+  supports the same figure in percent.
+
+## 2026-11-24 23:54 IST — Re-chunk: DROP, rolled back, restore verified
+
+- Re-chunk done on the GPU: 392/392 filings, 0 failed, 23:25:52–23:46:28 (20 min 36 s). Table chunks 39,669 →
+  52,364; documents, sections, tables, facts, prose chunks unchanged.
+- Retrieval tier, hybrid, all dev, run `b23e0fff-cee7-4c3f-8bbc-c23d103adbfa` vs `0af85190` (0 LLM calls; file
+  `2026-11-24-rechunk-compare.md`): hit@10 0.19 → 0.17, −0.02 [−0.08, +0.04] (n=115); calculation 0.23 →
+  0.17 (n=35); lookup 0.26 → 0.26; comparison 0.00; narrative 0.29. Gained 6, lost 8. hit@5 0.10 → 0.13
+  (+0.03 [−0.01, +0.09]) is not the rule. **DROP.** Both parts (token budget, heading path) were measured
+  together, so neither is judged on its own.
+- Rolled back (`~/backups/rollback-rechunk.sh`, 3 min 15 s): counts and checksums of documents, sections,
+  filing_tables, chunks and filings equal the pre-rechunk values. Code reverted; patch kept at
+  `~/backups/rechunk-dropped-2026-11-24.patch`. Worker back on `filing-analyst-backend:local` (CPU).
+- Restore check by retrieval run: `f22a57f9-6f4f-470d-9208-901f9b05e095`, 147 paired with `0af85190` (result in the next entry).
+- Restore check result: `f22a57f9` vs `0af85190`, 147 paired: hit@10 differs on 0, `gold_n` on 0; the retrieved lists
+  differ on 11 (vector index rebuilt; approximate search is the likely reason, not verified).
+
+## 2026-11-25 00:25 IST — Reranker try: KEEP on GPU only (timebox started 23:57, done in ~30 min)
+
+| Mode | hit@10 (off `f22a57f9`: 0.19) | hit@5 (off 0.10) | Retrieval p50 / p95 | Run |
+|---|---|---|---|---|
+| GPU, top 30 | 0.23, +0.03 [−0.03, +0.10], p 0.454 | 0.18, +0.09 [+0.01, +0.17] | 529 / 648 ms (off 10 / 24 ms) | `7f4bfa3d-2729-4ae7-ae55-17023a45ce1a` |
+| CPU, top 15 | 0.23, +0.03 [−0.03, +0.10], p 0.388 (calculation −0.03) | see file | 2,178 / 3,192 ms (off 16 / 28 ms) | `9bd18e5d-a288-4c95-b686-df34024a3b5d` |
+
+- No hit@10 drop by type on GPU (calculation 0.23, lookup 0.26 → 0.30, comparison 0.00, narrative 0.29 → 0.57, n=7).
+  10 gained, 6 lost. 0 LLM calls. Files `2026-11-25-reranker-gpu30-compare.md`, `-cpu15-compare.md`; timing
+  `scratchpad/lat.py` (145 questions, k=10). Rule met by the point estimate; **the CI includes 0**.
+- Correction: I first reported +281 ms (558 → 839). That baseline was a cold first run; warm, alternated,
+  two rounds: 24 → 648 and 22 → 648 ms.
+- Code: the reranker can run on CUDA and refuses a silent CPU fall-back (tests first); `config/retrieval.gpu.yaml`
+  differs from `retrieval.yaml` only in `rerank` (test). **Limit:** `docker-compose.gpu.yml` gives the GPU to the
+  worker only (evals run there); the live API still answers without the reranker. **Open question D.**
+
+## Task 6: replay of the failing drafts (no LLM) — two of my own fixes corrected
+
+- `scratchpad/replay.py`: the model's real tool calls and drafts, the restored chunks, old and new verifier.
+  Old: lookups 015, 022, 050, 073, 100, 149, 082 and narrative 016, 021 all pass the figure check and are removed
+  by the NLI contradiction check (confirms the earlier "by elimination"). New: all 9 kept; 055 and narrative-003 not.
+- `lookup-082`: I had blamed "13 weeks" from a test without its passages. With them the old figure check passes
+  and NLI removes it; the weeks rule is still needed (a "13" makes unrelated sentences count).
+- V2 (skip the check when a fact settles it) was not needed once V1 was in: **removed** (looser for no gain).
+  Final verifier fix: V1 (only sentences showing the figure), V3 (company-name digits, "N weeks ended"), V4 (ratio as %).

@@ -332,7 +332,12 @@ async def run(
             # defaults chosen by the M3 benchmark (ADR-0008)
             rcfg = load_retrieval_config(retrieval_config or CONFIG / "retrieval.yaml")
             reranker: Reranker = (
-                CrossEncoderReranker(rcfg.rerank_model, s.data_dir / "models", s.embedding_threads)
+                CrossEncoderReranker(
+                    rcfg.rerank_model,
+                    s.data_dir / "models",
+                    s.embedding_threads,
+                    device=s.embedding_device,
+                )
                 if rcfg.rerank
                 else IdentityReranker()
             )
@@ -414,7 +419,10 @@ async def benchmark(rows: list[str] | None) -> int:
     async def run_row(label: str, cfg: RetrievalConfig, qs: list[Question]) -> BenchRow:
         if cfg.rerank and cfg.rerank_model not in rerankers:
             rerankers[cfg.rerank_model] = CrossEncoderReranker(
-                cfg.rerank_model, s.data_dir / "models", s.embedding_threads
+                cfg.rerank_model,
+                s.data_dir / "models",
+                s.embedding_threads,
+                device=s.embedding_device,
             )
         reranker = rerankers[cfg.rerank_model] if cfg.rerank else IdentityReranker()
         retriever = Retriever(sm_app, embedder, reranker, corpus.companies, synonyms, cfg, llm)
