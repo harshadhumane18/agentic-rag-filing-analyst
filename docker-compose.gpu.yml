@@ -1,6 +1,24 @@
 # Opt-in GPU embeddings for the ingestion worker (needs the NVIDIA Container Toolkit):
 #   make up-gpu
 services:
+  # The live API answers with the same GPU reranker the evals measured (retrieval.gpu.yaml).
+  api:
+    image: filing-analyst-backend:gpu
+    build:
+      context: ./backend
+      args:
+        EMBED_DEVICE: cuda
+    environment:
+      FA_EMBEDDING_DEVICE: cuda
+      FA_RETRIEVAL_CONFIG_PATH: config/retrieval.gpu.yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
   worker:
     image: filing-analyst-backend:gpu
     build:

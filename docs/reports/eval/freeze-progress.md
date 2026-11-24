@@ -775,3 +775,53 @@ requests/min). Paired with Task 2 `f5badb84` (file `2026-11-25-task6-verifier-co
   gold values, and are graded wrong: the grader reads a per-share unit only when "per share" follows the figure.
   Not changed (measurement).
 - Narrative: no prompt fix made (no small, evidence-backed one). Citations: no fix (metric artefact, question C1).
+
+## 2026-11-25 01:00 IST — Owner's final decisions for the unattended window (recorded in FREEZE-PLAN.md)
+
+Order A–F then stop; no questions to the owner. Task 9 (human checks): **pending, owner**. No LICENSE, no
+demo, no push/remote/merge/tag. No tuning after Task 8 starts. Question D: GPU reranker in both the live API
+and the evals (if both fit in 6 GB); CPU default, reranker off.
+
+**Full dev run started** 01:00 IST: `f735c0fd-ca89-48a0-831b-c43fc73386f3` (agent, dev, `--exclude-types team_note`, pin
+set, GPU image from `2c218cf`, `retrieval.gpu.yaml` sha256 `819ce127feac…e696` (reranker on),
+`llm.eval.yaml` `fe626f2bbb74…2e7b`, NVIDIA 20 requests/min), then the team-note run (Groq pins). Loop
+`scratchpad/runloop-gpu.sh`.
+
+## 2026-11-25 — Question E: grader reads "per share" before the figure; stored dev answers re-scored
+
+- Grader (`answers/numbers.py` `graded_numbers`), test-first: a `$` figure without a scale takes the unit USD/share when
+  "per share" stands before it with only linking words, dates or fiscal periods between. 15 test cases for both word
+  orders and wrong units (other metric, other sentence, another figure between, scaled, percent, plain USD). The
+  verifier's parser (`extract_numbers`) is unchanged (test). Applies to every pipeline (`numeric_match`).
+- `scripts.evals rescore` (tests first): numeric answers of finished dev runs only, no LLM; refuses the test split, void
+  and unfinished runs (checked on 77644629, 1bdf67b4, f735c0fd). Old grades and the old headline stay in
+  `eval_runs.summary.rescored`; `finished_at` untouched.
+
+| Run | Pipeline | Grades changed (wrong → right) | correct before → after | numeric before → after | lookup before → after |
+|---|---|---|---|---|---|
+| `f5badb84` (Task 2) | agent | 0 of 145 | 0.7862 → 0.7862 | 0.7967 → 0.7967 | 0.8235 → 0.8235 |
+| `a741a10a` (Task 2) | hybrid | 4 of 145 (lookup-015, -073, -131, -148) | 0.2621 → 0.2897 | 0.1707 → 0.2033 | 0.2745 → 0.3529 |
+| `16993c68` (Task 3) | agent | 0 of 72 | 0.9167 → 0.9167 | 0.9167 → 0.9167 | — |
+| `793d355a` (Task 6) | agent | 2 of 131 (lookup-073, -149) | 0.9160 → 0.9313 | 0.9512 → 0.9675 | 0.9412 → 0.9804 |
+| `735c8b94` (team notes) | agent | 0 of 2 (dry run; nothing to write) | — | — | — |
+
+  Agent vs hybrid (Task 2, dev): overall +0.52 → **+0.49 [+0.39, +0.59]** (n=143), lookup +0.54 → +0.46 [+0.28, +0.62];
+  the correction helped hybrid, not the agent. Task 6 vs Task 2, lookup: +0.12 → +0.16 [+0.06, +0.25] (includes
+  2 grader corrections and `lookup-055`, neither of them the verifier fix).
+
+- `f735c0fd` is re-scored when it finishes (it runs with the image from before this change).
+- Task 2's committed report files keep the old grades; the re-scored compares are `2026-11-25-*-rescored.md`.
+
+## 2026-11-25 — Owner's README guidance (step E), recorded
+
+Lead with strengths, stay 100% truthful; choose order and wording, never the facts. Order: summary → Highlights (4–6
+strongest TEST numbers against the bar; agent vs hybrid labelled dev, pre-tuning) → Why you can trust these numbers →
+architecture/engineering → full results table → "Known limits and next steps" (clear heading, linked from Highlights).
+Limits calm and precise, each with cause, data and a next step. Neutral words; no hype; "portfolio prototype" once;
+never round in our favour; never drop a CI, n or label. Number-to-source table still applies.
+Facts to keep true while following it (checked against data, to be re-checked when writing):
+- "The GPU reranker improved it": the measured change is +0.03 [−0.03, +0.10], so the README must give that interval
+  and not present it as shown. "3 fixes kept with measured gains" = Task 3 and the Task 6 verifier (CIs above 0 on
+  their target) plus the reranker (point estimate only).
+- "Test set run once": a void 2026-11-02 run (`77644629`) asked one test question with the old local setup; say so.
+- Zero leaks: give the n. "Our pipeline adds ~0.5 s p95": use the measured figure (Task 2 own-code p95: 0.9 s).

@@ -39,6 +39,20 @@ stops, reports (template at the end), and waits for the owner to say `next`.
 > stats with CIs; team notes go only to Groq; commit only tested work the keep rule keeps; every
 > number comes from command output.
 
+> **Note (owner, 2026-11-25): final unattended window.** Overrides the text below where it differs.
+> Order: A finish Task 6 (verifier, question D, one full dev run + team notes, dev table, full tests,
+> backup) → B Task 7 (smoke gate re-recorded, golden v1, pin set; then the full `make test` with **no**
+> test excluded) → C Task 8 (**agent only**, test split, all 396: main + team-note run) → D Task 9
+> **skipped, "pending, owner"** → E Task 10 (README + eval CHANGELOG; no demo, **no LICENSE file**) →
+> F Task 11 **review only** → stop. Question D: GPU reranker in both the live API and the evals if they
+> fit in 6 GB together; CPU stays the default with the reranker off.
+> Never: push, remote, GitHub repo, merge into main, tag; change pins/models/providers/keys; local LLM;
+> edit golden v2; a second test run (an interrupted Task 8 resumes the same run id); tuning after Task 8
+> starts (docs, tests and lint only; answer-changing bugs go to "Known issues", unfixed).
+> Limits: same error 3 times → record and go to the next independent step; 2 honest tries per fix; no
+> new scored question for 90 min → stop the run, record the resume command; Groq daily limit → wait for
+> the reset; Task 8 not fully scored 72 h after its start → stop. Bundles after A, C, E and F.
+
 ---
 
 ## 1. Ground rules (apply to every task)
