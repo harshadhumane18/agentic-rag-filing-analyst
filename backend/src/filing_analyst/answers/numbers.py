@@ -22,7 +22,9 @@ _SCALES = {
     "k": 10**3,
 }
 _NUM = re.compile(
-    r"(?P<neg>\()?\s*(?P<cur>\$)?\s*"
+    # a minus sign (hyphen or U+2212) right before the figure; not inside a range or word
+    # ("2023-2024", "Q3-2024", "pre-2020")
+    r"(?P<neg>\()?\s*(?:(?<![\w.,)])(?P<minus>[-\u2212])(?=\$?\d))?(?P<cur>\$)?\s*"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"\s*(?P<close>\))?"
     r"\s*(?P<scale>trillion|billion|million|thousand|bn\b|mm\b|b\b|m\b|k\b)?"
@@ -48,7 +50,7 @@ def extract_numbers(text: str) -> list[ParsedNumber]:
             value = Decimal(m.group("num").replace(",", ""))
         except InvalidOperation:
             continue
-        if m.group("neg") and m.group("close"):
+        if (m.group("neg") and m.group("close")) or m.group("minus"):
             value = -value
         if m.group("scale"):
             value *= _SCALES[m.group("scale").lower()]
@@ -74,7 +76,8 @@ def written_numbers(text: str) -> list[Decimal]:
             value = Decimal(m.group("num").replace(",", ""))
         except InvalidOperation:
             continue
-        out.append(-value if m.group("neg") and m.group("close") else value)
+        negative = (m.group("neg") and m.group("close")) or m.group("minus")
+        out.append(-value if negative else value)
     return out
 
 

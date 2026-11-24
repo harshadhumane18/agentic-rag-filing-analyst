@@ -132,3 +132,43 @@ def test_a_comparison_gap_is_not_signed_by_higher_or_lower() -> None:
 def test_the_verifier_parser_is_unchanged() -> None:
     # grading signs live in numeric_match only; extract_numbers (verifier, gold locator) is as before
     assert extract_numbers("decreased by 5.61%") == [ParsedNumber(Decimal("5.61"), "percent")]
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "unit"),
+    [
+        ("changed by -5.61% (a decrease)", Decimal("-5.61"), "percent"),
+        ("a change of −5.61 percent", Decimal("-5.61"), "percent"),
+        ("free cash flow was -$14.9 billion", Decimal("-14900000000"), "USD"),
+        (
+            "changed by -5.605459840696164777711498649%",
+            Decimal("-5.605459840696164777711498649"),
+            "percent",
+        ),
+    ],
+)
+def test_a_leading_minus_sign_makes_the_number_negative(
+    text: str, value: Decimal, unit: str
+) -> None:
+    assert extract_numbers(text) == [ParsedNumber(value, unit)]
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("fiscal 2023-2024", [Decimal(2023), Decimal(2024)]),  # a range, not a negative year
+        ("Q3-2024 results", [Decimal(3), Decimal(2024)]),
+        ("pre-2020 filings", [Decimal(2020)]),
+        ("2.1%–2.3%", [Decimal("2.1"), Decimal("2.3")]),  # an en dash is a range
+    ],
+)
+def test_a_hyphen_inside_a_range_or_word_is_not_a_minus_sign(
+    text: str, values: list[Decimal]
+) -> None:
+    assert [n.value for n in extract_numbers(text)] == values
+
+
+def test_a_signed_change_is_graded_with_its_sign() -> None:
+    down = NumericExpected(value=Decimal("-5.61"), unit="percent")
+    assert numeric_match(down, "Cisco's revenue changed by -5.61% (a decrease).")
+    assert not numeric_match(NumericExpected(value=Decimal("5.61"), unit="percent"), "-5.61%")

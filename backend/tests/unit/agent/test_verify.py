@@ -217,3 +217,50 @@ def test_render_answer_sources_survive_narrowed_span() -> None:
     assert res.answer.claims[0].citations[0] != src.ref  # narrowed
     md = render_answer(res.answer, [src]).answer_markdown
     assert "[1] SEC filing passage" in md
+
+
+def decline_calc() -> tuple[CalcRef, Evidence]:
+    # Cisco revenue FY2023 -> FY2024 (calculation-010): the sandbox returns a negative change
+    calc = CalcRef(
+        expr="(E2 - E1) / E1 * 100",
+        inputs={"E1": "E1", "E2": "E2"},
+        result=Decimal("-5.605459840696164777711498649"),
+    )
+    return calc, Evidence(
+        id="E3", ref=calc, text="(E2 - E1) / E1 * 100 = -5.6054", source_kind="calc"
+    )
+
+
+def test_a_decline_written_as_a_magnitude_matches_a_negative_calculation() -> None:
+    calc, ev = decline_calc()
+    for text in (
+        "Cisco's total revenue decreased by approximately 5.61% from fiscal 2023 to fiscal 2024.",
+        "Walmart's net income shrank by approximately 5.61% in FY2023 compared to FY2022.",
+    ):
+        claim = Claim(text=text, kind="numeric", citations=[calc])
+        assert run(answer(claim), [ev]).answer.claims[0].verified, text
+
+
+def test_a_decline_written_with_a_minus_sign_matches_a_negative_calculation() -> None:
+    calc, ev = decline_calc()
+    for text in (
+        "Cisco's total revenue changed by -5.61% (a decrease) from fiscal 2023 to fiscal 2024.",
+        "Cisco's total revenue changed by -5.605459840696164777711498649% from fiscal 2023 to "
+        "fiscal 2024.",
+    ):
+        claim = Claim(text=text, kind="numeric", citations=[calc])
+        assert run(answer(claim), [ev]).answer.claims[0].verified, text
+
+
+def test_the_wrong_direction_or_sign_is_still_removed() -> None:
+    calc, ev = decline_calc()
+    grew = Claim(
+        text="Cisco's total revenue grew 5.61% in fiscal 2024.", kind="numeric", citations=[calc]
+    )
+    assert run(answer(grew), [ev]).answer.abstained
+    up = CalcRef(
+        expr="(E2 - E1) / E1 * 100", inputs={"E1": "E1", "E2": "E2"}, result=Decimal("5.61")
+    )
+    up_ev = Evidence(id="E3", ref=up, text="(E2 - E1) / E1 * 100 = 5.61", source_kind="calc")
+    fell = Claim(text="Cisco's total revenue decreased by 5.61%.", kind="numeric", citations=[up])
+    assert run(answer(fell), [up_ev]).answer.abstained

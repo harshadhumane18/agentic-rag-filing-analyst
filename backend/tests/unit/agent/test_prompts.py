@@ -28,3 +28,13 @@ def test_a_tool_spec_change_changes_it() -> None:
     v = prompt_version(TOOLS)
     changed = [TOOLS[0], ToolSpec(name="a", description="A, now different", parameters={})]
     assert prompt_version(changed) != v
+
+
+def test_the_answer_prompt_asks_for_a_decrease_as_a_signed_number() -> None:
+    # The golden set and the grader read a decrease as a negative number ("-5.61 percent");
+    # "decreased by 5.61%" alone parses as +5.61 (freeze Task 3: 12 of 12 negative changes lost).
+    from filing_analyst.answers.numbers import extract_numbers
+
+    example = nodes.ANSWER_SYSTEM.split("e.g. '")[1].split("'")[0]
+    assert "decrease" in example
+    assert [n.value for n in extract_numbers(example)][0] < 0

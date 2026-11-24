@@ -112,10 +112,15 @@ def _candidates(ev: Evidence) -> list[_Candidate]:
     ]
 
 
-def _supports(n: ParsedNumber, c: _Candidate, metrics: set[str], years: set[int]) -> bool:
+def _supports(
+    n: ParsedNumber, c: _Candidate, metrics: set[str], years: set[int], down: bool = False
+) -> bool:
     if c.units is not None and n.unit not in c.units:
         return False
-    if not _close(c.value, n.value, n.unit or "USD"):
+    # "decreased by 5.61%" states a negative calculated change by its size; the direction word
+    # itself is checked against the evidence separately (_direction_supported)
+    magnitude = down and c.units is None and c.value < 0 < n.value
+    if not _close(-c.value if magnitude else c.value, n.value, n.unit or "USD"):
         return False
     f = c.fact
     if f is not None and f.metric is not None and metrics and f.metric not in metrics:
@@ -152,10 +157,11 @@ def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
     sec = [c for e in cited if e.source_kind != "team_note" for c in _candidates(e)]
     note = [c for e in cited if e.source_kind == "team_note" for c in _candidates(e)]
 
-    def ok(n: ParsedNumber, pool: list[_Candidate]) -> bool:
-        return any(_supports(n, c, metrics, years) for c in pool)
-
     want = direction(claim.text)
+
+    def ok(n: ParsedNumber, pool: list[_Candidate]) -> bool:
+        return any(_supports(n, c, metrics, years, down=want == "down") for c in pool)
+
     if want is not None and not _direction_supported(want, cited):
         return "removed"
     if all(ok(n, sec) for n in numbers):
