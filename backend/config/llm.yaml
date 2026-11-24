@@ -31,7 +31,7 @@ providers:
     reasoning_effort: true        # nemotron-3-ultra accepted reasoning_effort=low (2026-11-22 test call)
     json_schema: true             # nemotron-3-ultra: valid json_schema output (2026-11-22 test call)
     timeout_s: 60                 # some NVIDIA-hosted models hang; fail instead of waiting
-    max_attempts: 3               # free tier: ~40 requests/min, so batch jobs hit short 429s
+    max_attempts: 6               # free tier throttles in bursts, no Retry-After: waits 1-2, 2-4 .. 15-30 s
   ollama:
     base_url: http://ollama:11434/v1
     api_key_env: null

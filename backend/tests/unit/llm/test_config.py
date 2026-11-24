@@ -56,6 +56,15 @@ def test_shipped_config_is_valid() -> None:
     assert shipped.providers["nvidia"].allows_private is False
 
 
+def test_nvidia_retries_a_throttle_for_about_a_minute() -> None:
+    # NVIDIA's free tier throttles in bursts and sends no Retry-After (freeze Task 2, 2026-11-22)
+    from filing_analyst.llm.resilience import throttle_delay
+
+    shipped = load_llm_config(Path(__file__).resolve().parents[3] / "config" / "llm.yaml")
+    waits = shipped.providers["nvidia"].max_attempts - 1
+    assert sum(throttle_delay(a, rand=lambda: 0.0) for a in range(waits)) >= 30
+
+
 def test_config_rejects_zero_max_attempts(tmp_path: Path) -> None:  # review I1
     p = tmp_path / "bad.yaml"
     p.write_text(
