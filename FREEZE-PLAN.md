@@ -7,6 +7,38 @@ packaging.
 **How to use it:** one Claude session runs this plan **one task at a time**. After every task it
 stops, reports (template at the end), and waits for the owner to say `next`.
 
+> **Note (owner, 2026-11-24): time savers.** These apply from the next step on and override the
+> task text below where they differ. The bar (section 2) and the honesty rules don't change.
+> 1. **Fix measurement (Tasks 3, 5, 6):** measure each fix on dev with `--types` set to the types
+>    it targets, paired against the **same question ids** in the Task 2 baseline. Keep a fix if
+>    its target type improves; report the CI even when it is wide (small set). After Task 6, one
+>    full dev agent run (all types except team_note, plus the team-note run), compared with
+>    Task 2 by type; if a type dropped, find the fix that caused it and drop that fix. This
+>    replaces Task 5 step 4. Search-only changes are still measured on the free retrieval tier
+>    over all dev questions.
+> 2. **Task 4 re-chunk/re-embed (owner's go first):** `pg_dump` the chunks and embeddings tables
+>    and check that the restore command works; try the GPU for a few minutes, else run on CPU
+>    overnight in the background; report the time taken.
+> 3. **Before each commit:** `make lint`, the tests for the changed code, the unit tier, and the
+>    integration/security/contract tests for that area when the change touches the database,
+>    security or LLM-reply handling. The full `make test` (in parts if memory is tight) runs at
+>    the end of each task, before it is marked done, and again in Task 11.
+> 4. **During Task 8 grading waits:** draft Task 10 (README, changelog, licence; no demo) with a
+>    placeholder for every number, filled only from the final report files; prepare the Task 9
+>    hand-check sheet once the agent's test answers exist.
+> 5. **NVIDIA speed:** start at 20 requests/min; after 60 minutes with no 429 or timeout, raise to
+>    30/min; back to 20 at the first 429 or timeout. Record each change and note the rate beside
+>    every latency number.
+> 6. **Reranker (Task 5):** on only if hit@10 improves **and** it adds at most 1 s to the
+>    retrieval step's p95. Replaces "p95 stays within the latency bar", which can't be met while
+>    the answer model alone takes longer than 20 s.
+> 7. **Backup:** at the end of each task, `git bundle create ~/backups/filing-analyst-<date>.bundle
+>    --all` and `git bundle verify`. Never push.
+>
+> Unchanged: the test split runs once, on all 396 questions, with naive + hybrid + agent; paired
+> stats with CIs; team notes go only to Groq; commit only tested work the keep rule keeps; every
+> number comes from command output.
+
 ---
 
 ## 1. Ground rules (apply to every task)
