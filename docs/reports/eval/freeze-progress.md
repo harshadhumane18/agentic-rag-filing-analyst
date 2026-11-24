@@ -485,3 +485,54 @@ excluded test is `tests/integration/test_smoke_gate.py::test_smoke_gate`.
 | tests/integration/llm | 2 passed |
 | tests/integration/retrieval | 14 passed, 1 deselected |
 | tests/integration/test_*.py | 172 passed, 2 deselected (incl. the smoke gate) |
+
+---
+
+## 2026-11-24 13:20 IST — Task 3 started: sign fix restored, gold check, agent run
+
+- The stashed Task 3 code (`answers/numbers.py` minus sign in `extract_numbers`, `agent/verify.py`
+  decrease-by-size match, `agent/nodes.py` answer prompt) was restored on top of the committed
+  grader fix (one test-file conflict: both sides only added tests, both kept). Stash dropped.
+  Unit tests 569 passed; ruff, mypy clean. Uncommitted until the keep rule decides.
+- **Gold check (free):** retrieval tier hybrid dev with the new parser, run
+  `3f742b55-4940-4827-b85f-5dea52cde8e9`, vs baseline `0af85190`: 147 paired; `gold_n` changed 0,
+  `gold_incomplete` changed 0, hit@10 changed 0; 0 LLM calls. (A first try without pins was refused
+  by the family guard and made no run.)
+- **Agent run** `16993c68-f719-4f49-b3bb-0d86a5ab1aad`: dev, `--types calculation,comparison`
+  (72 questions, owner's time saver 1), the pin set, `llm.eval.yaml` sha256 `7e7215b311b2…6b29`,
+  NVIDIA 20 requests/min. Started 07:50 UTC.
+
+---
+
+## 2026-11-24 13:57 IST — Task 3 result: KEEP (committed 472b815)
+
+- Run `16993c68-f719-4f49-b3bb-0d86a5ab1aad` done 08:22:17 UTC, 72 of 72 scored (paused once on
+  NVIDIA rate_limited at 8 questions, resumed by the loop). Reports:
+  `2026-11-24-task3-agent.md`, `-task3-compare.md`, `-task3-failures.md`.
+- Paired vs Task 2 `f5badb84` on the same 72 ids (`scripts.evals compare --by-type`):
+
+| Type | n | Before | After | Δ correct [95% paired CI] | p |
+|---|---|---|---|---|---|
+| calculation (target) | 38 | 0.63 | 0.89 | +0.26 [+0.13, +0.39] | 0.002 |
+| comparison | 34 | 0.94 | 0.94 | +0.00 [+0.00, +0.00] | 1.000 |
+| all | 72 | 0.78 | 0.92 | +0.14 [+0.07, +0.22] | 0.002 |
+
+  faithful +0.04 [+0.00, +0.12] (n=24); hit@10 +0.00 (n=60). **Keep rule: KEEP** (target improves,
+  nothing drops).
+- Remaining failures (6 of 72): 3 "evidence insufficient" (2 calculation incl. `calculation-045`
+  CAGR time budget, 1 comparison), 3 "every claim failed verification" (2 calculation, 1 comparison).
+- Providers in the run window: nvidia reasoning ok 75 / 103,090 tokens, error 76, cache_hit 318;
+  groq qwen judge ok 20 / 24,122, error 15, cache_hit 4; groq gpt-oss-120b ok 6 / 3,951,
+  cache_hit 2. **Only nvidia and groq.**
+- Latency: not measured for this run. All 72 questions reused cached replies for the unchanged
+  plan/tool steps (report: "Cache hits: 72 of 72"), so the run says nothing about speed.
+- Pre-commit checks: make lint pass; unit 569 passed; tests/integration/agent +
+  test_eval_runner.py 81 passed, 1 deselected.
+
+## 2026-11-24 14:03 IST — Task 3 DONE except the smoke gate
+
+Done except the smoke gate (known stale since the judge fix, re-recorded in Task 7); excluded test
+`tests/integration/test_smoke_gate.py::test_smoke_gate`. Full suite in parts
+(`scratchpad/test-parts-task3.log`): make lint pass; unit 569; contract 7 (3 deselected); security
+44 (3 skipped); integration agent 77 (1 deselected); llm 2; retrieval 14 (1 deselected);
+top-level 172 (2 deselected, incl. the smoke gate). Backup bundle below.
