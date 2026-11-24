@@ -563,7 +563,13 @@ def make_nodes(deps: AgentDeps) -> dict[str, Callable[..., Awaitable[dict[str, A
         # NLI is CPU-bound: run it off the event loop so other requests keep being served
         question = state.get("standalone") or state.get("question")
         result = await asyncio.to_thread(
-            verify_answer, draft, evidence, deps.nli, deps.nli_threshold, question
+            verify_answer,
+            draft,
+            evidence,
+            deps.nli,
+            deps.nli_threshold,
+            question,
+            frozenset(c.name for c in deps.companies if any(ch.isdigit() for ch in c.name)),
         )
         await _emit(
             config,

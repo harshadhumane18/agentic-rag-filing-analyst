@@ -749,3 +749,29 @@ FREEZE-PLAN.md.
   and NLI removes it; the weeks rule is still needed (a "13" makes unrelated sentences count).
 - V2 (skip the check when a fact settles it) was not needed once V1 was in: **removed** (looser for no gain).
   Final verifier fix: V1 (only sentences showing the figure), V3 (company-name digits, "N weeks ended"), V4 (ratio as %).
+
+## 2026-11-25 00:53 IST — Task 6 verifier fix: KEEP
+
+Run `793d355a-95ab-4480-a63d-c029f8b059e3` (dev, `--types lookup,calculation,comparison,narrative`, 131 of 131 scored, 0
+pauses, reranker off so search = Task 2; pins as fixed; `llm.eval.yaml` sha256 `fe626f2bbb74…2e7b`, 20
+requests/min). Paired with Task 2 `f5badb84` (file `2026-11-25-task6-verifier-compare.md`); includes Task 3's fix.
+
+| Type | n | Task 2 | Now | Δ correct [95% paired CI] |
+|---|---|---|---|---|
+| lookup | 51 | 0.82 | 0.94 | +0.12 [+0.04, +0.22] |
+| calculation | 38 | 0.63 | 0.95 | +0.32 [+0.18, +0.47] (Task 3 alone: 0.89) |
+| comparison | 34 | 0.94 | 0.97 | +0.03 [+0.00, +0.09] |
+| narrative | 8 | 0.25 | 0.38 | +0.12 [+0.00, +0.38] |
+| faithful (all) | 49 | 0.96 | 0.98 | +0.02 [+0.00, +0.06] |
+
+- Attribution, question by question: verifier fix = lookups 015, 022, 050, 082, 100, narrative-021, calculation-130
+  and -135, comparison-143 (9). Not this fix: the other 10 calculations (Task 3; `calculation-151` only avoided a
+  time-out through cached replies), `lookup-055` (Task 3's signed-number prompt). 0 questions got worse.
+- Cached replies: 595 of 656 successful NVIDIA replies. They isolate the change but also avoid time-outs.
+- Providers: nvidia ok 61 / 159,800 tokens, cache_hit 595, error 61; groq qwen ok 14 / 18,232, cache_hit 35, error 7;
+  gpt-oss-120b ok 1 / 650, cache_hit 10. Only nvidia and groq.
+- Latency: not measured (cached).
+- **Open question E (grader):** `lookup-073` and `lookup-149` answer "diluted earnings per share of $7.95 / $9.06", the
+  gold values, and are graded wrong: the grader reads a per-share unit only when "per share" follows the figure.
+  Not changed (measurement).
+- Narrative: no prompt fix made (no small, evidence-backed one). Citations: no fix (metric artefact, question C1).
