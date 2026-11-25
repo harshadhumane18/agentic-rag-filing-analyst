@@ -825,3 +825,20 @@ Facts to keep true while following it (checked against data, to be re-checked wh
   their target) plus the reranker (point estimate only).
 - "Test set run once": a void 2026-11-02 run (`77644629`) asked one test question with the old local setup; say so.
 - Zero leaks: give the n. "Our pipeline adds ~0.5 s p95": use the measured figure (Task 2 own-code p95: 0.9 s).
+
+## 2026-11-25 09:29 IST — A: full dev run done; question D; incident
+
+- Full dev run and dev table: `docs/reports/eval/2026-11-25-dev-final.md`. No type below Task 2 → nothing dropped (owner's
+  rule). Providers: nvidia ok 96 / 453,495 tokens, cache_hit 666, error 120 (100 rate_limited, 20 malformed); groq qwen ok 8 /
+  9,202, cache_hit 42; gpt-oss-120b ok 10 / 24,919 (team notes) + cache_hit 11. Only nvidia and groq.
+- **Question D (owner's default): API and worker both use the GPU reranker** (`docker-compose.gpu.yml`). Fit: one fully
+  active copy +2,589/+2,597 MiB (retrieval p50 401, p95 613 ms, 60 queries); peak 4,557 of 6,141 MiB with both services
+  loaded plus one extra active copy; both fully active ~5.2 GB [EST: 2 × 2.6]. CPU default unchanged (reranker off).
+  Long-running GPU containers lost the device once (cuInit 100; fresh containers fine); recreated. Cause not verified.
+- **Incident:** my first fit test loaded extra model copies in both containers; RAM ran out and the kernel killed VS Code
+  (pid 7819) at 01:53:34. The session ended; nothing ran until 09:23 IST. No run or data was affected. The check was redone
+  with a RAM guard, one script at a time. api/web/worker are stopped during long runs.
+
+**A done 2026-11-25 09:36 IST** except the smoke gate (excluded: `tests/integration/test_smoke_gate.py::test_smoke_gate`, re-recorded in B). Full suite in
+parts (`scratchpad/test-a.log`): make lint pass; unit 604; contract 7 (3 deselected); security 44 (3 skipped); integration
+agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). Bundle `~/backups/filing-analyst-2026-11-25-A.bundle`.
