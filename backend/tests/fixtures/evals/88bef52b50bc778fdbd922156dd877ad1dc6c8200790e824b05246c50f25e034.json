@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"The provided context passages do not contain the total revenue (net sales) figures for fiscal 2023 and fiscal 2024 needed to calculate the percentage change.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3111,
+  "output_tokens": 525
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 9558,
+ "cached": false,
+ "rate_limit": null
+}

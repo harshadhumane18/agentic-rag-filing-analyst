@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"The provided context does not mention a 'spaceflight segment' for Walmart. The segments discussed are Walmart U.S., Walmart International, Sam's Club, and Corporate and support. No information about a spaceflight segment operating profit is present.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3146,
+  "output_tokens": 199
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 3919,
+ "cached": false,
+ "rate_limit": null
+}

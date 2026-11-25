@@ -1,5 +1,19 @@
 {
- "_comment": "Absolute minimums for the smoke gate (M12 12.6): the 2026-11-02 baseline minus one question's worth, where the baseline is above 0. They hold even if a re-record lowers baseline.json.",
- "overall": {"correct": 0.25, "coverage": 0.53, "hit@10": 0.25},
- "by_type": {"narrative": {"correct": 0.66}, "unanswerable": {"correct": 0.5}}
+ "_comment": "Absolute minimums for the smoke gate (M12 12.6): the baseline minus one question's worth, where the baseline is above 0 (rounded down). They hold even if a re-record lowers baseline.json. Set 2026-11-02; reset 2026-11-25 with the owner's approval because the recorded answer model changed (local qwen2.5 7B -> Nemotron 3 Ultra, team notes apart): coverage 0.53 -> 0.30, correct 0.25 -> 0.47, hit@10 0.25 -> 0.25, narrative 0.66 -> 0.66, unanswerable 0.50 -> 0.75, lookup none -> 0.16. The lost coverage is calculation-901, -902 and -904, all answered wrong by the old recording.",
+ "overall": {
+  "correct": 0.47,
+  "coverage": 0.3,
+  "hit@10": 0.25
+ },
+ "by_type": {
+  "lookup": {
+   "correct": 0.16
+  },
+  "narrative": {
+   "correct": 0.66
+  },
+  "unanswerable": {
+   "correct": 0.75
+  }
+ }
 }

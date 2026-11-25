@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"Net income for fiscal 2024 not found in provided context.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3491,
+  "output_tokens": 558
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 9257,
+ "cached": false,
+ "rate_limit": null
+}

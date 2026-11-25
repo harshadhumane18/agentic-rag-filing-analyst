@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [{\"text\": \"Apple Inc.'s total revenue (total net sales) for fiscal 2024 was $391,035 million.\", \"kind\": \"numeric\", \"citations\": [6]}], \"final_claim\": 0, \"leader\": null, \"abstain\": false, \"abstain_reason\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3028,
+  "output_tokens": 297
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 7211,
+ "cached": false,
+ "rate_limit": null
+}

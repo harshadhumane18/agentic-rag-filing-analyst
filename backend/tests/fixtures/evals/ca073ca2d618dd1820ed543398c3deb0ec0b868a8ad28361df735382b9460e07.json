@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"The provided context passages do not contain Apple Inc.'s operating income for fiscal 2024. Passage 1 mentions a reconciliation table for segment operating income but does not include the actual numerical values.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3130,
+  "output_tokens": 399
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 10062,
+ "cached": false,
+ "rate_limit": null
+}

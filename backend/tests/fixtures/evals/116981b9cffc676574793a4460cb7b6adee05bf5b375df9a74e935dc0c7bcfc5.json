@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"No context passages provided to answer the question about Apple Inc.'s net income change from fiscal 2022 to fiscal 2023.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 219,
+  "output_tokens": 204
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 12318,
+ "cached": false,
+ "rate_limit": null
+}

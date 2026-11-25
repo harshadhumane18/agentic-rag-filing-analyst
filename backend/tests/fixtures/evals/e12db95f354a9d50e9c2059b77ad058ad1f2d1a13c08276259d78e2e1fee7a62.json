@@ -1,0 +1,18 @@
+{
+ "content": "{\n  \"claims\": [],\n  \"final_claim\": null,\n  \"leader\": null,\n  \"abstain\": true,\n  \"abstain_reason\": \"The provided context does not contain information about Walmart's eCommerce profitability.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2530,
+  "output_tokens": 82
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 757,
+ "cached": false,
+ "rate_limit": [
+  998,
+  5173,
+  21.202
+ ]
+}

@@ -842,3 +842,27 @@ Facts to keep true while following it (checked against data, to be re-checked wh
 **A done 2026-11-25 09:36 IST** except the smoke gate (excluded: `tests/integration/test_smoke_gate.py::test_smoke_gate`, re-recorded in B). Full suite in
 parts (`scratchpad/test-a.log`): make lint pass; unit 604; contract 7 (3 deselected); security 44 (3 skipped); integration
 agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). Bundle `~/backups/filing-analyst-2026-11-25-A.bundle`.
+
+## 2026-11-26 00:49 IST — FINISH-PLAN step 0: preflight
+
+- FINISH-PLAN.md (owner, local only) is in `.git/info/exclude`; scripts and logs now live in `~/filing-analyst-runs/`.
+- RAM available 9326 MiB (need 5 GB); GPU free 5757 MiB (need 3 GB); disk free 96G.
+- Nothing running; no test-split run exists except the void `77644629`. Uncommitted Task 7 work kept.
+- The suite interrupted on 2026-11-25 had finished (`~/filing-analyst-runs/test-b.log`, nothing excluded): make lint pass; unit 604;
+  contract 7; security 44 (3 skipped); integration agent 77; llm 2; retrieval 14; top-level 172 passed, **1 failed**:
+  `test_smoke_gate` (`coverage: 0.38 < floor 0.53`).
+
+## 2026-11-26 01:05 IST — Step 1 (Task 7): smoke gate re-recorded, full suite green, nothing excluded
+
+- The smoke set (golden v1, 20 questions) has 3 private team-note questions, which NVIDIA may not see: the gate now has two parts with
+  their own baselines, as in the freeze evals: main (17, the pin set) and team notes (3, Groq only). Recorded in two runs on
+  2026-11-25 (09:36, then 09:46 after a Groq per-minute limit); 24 recorded replies: nvidia 17, groq qwen 5, groq gpt-oss-120b 2. Local-Qwen
+  recordings removed (in git history).
+- Old vs new recording replayed per question (old at 749598f; `~/filing-analyst-runs/smoke-old.jsonl`, `smoke-new.jsonl`): the lost coverage is
+  exactly calculation-901, -902, -904, all answered **wrong** by the old recording. So, per the owner's rule (approved 2026-11-25), floors are
+  reset by the file's own rule (baseline minus one question's worth, rounded down): coverage 0.53 → 0.30, correct 0.25 → 0.47, hit@10 0.25 → 0.25,
+  narrative 0.66 → 0.66, unanswerable 0.50 → 0.75, lookup none → 0.16. Reason: the recorded answer model changed (local qwen2.5 7B → Nemotron 3 Ultra).
+- The smoke gate tests the **hybrid** pipeline, not the agent.
+- Full suite in parts, nothing excluded (`~/filing-analyst-runs/test-step1.log`): make lint pass; unit 604; contract 7; security 44 (3 skipped);
+  integration agent 77; llm 2; retrieval 14; top-level 173 (smoke gate included). "Deselected" are the default live/perf/nightly markers.
+- Bundle `~/backups/filing-analyst-2026-11-26-step1.bundle`.

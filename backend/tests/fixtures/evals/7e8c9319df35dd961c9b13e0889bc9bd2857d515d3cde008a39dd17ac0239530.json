@@ -1,0 +1,18 @@
+{
+ "content": "{\"key_points\": [true, true, true, true, true], \"faithful\": true, \"unsupported_claims\": [], \"rationale\": \"All five key points are clearly addressed in the candidate's claim: (1) increased product/component costs, (2) changing suppliers, (3) restructuring business relationships, (4) ceasing to offer affected products, and (5) expensive and disruptive changes. The cited evidence directly supports each of these points with nearly identical language. The only minor addition is 'that Apple may not be able to fully mitigate,' which extends slightly beyond the truncated evidence ('and the Company' cuts off), but this is a reasonable completion of the sentence and does not materially alter the claim's substance.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 916,
+  "output_tokens": 876
+ },
+ "provider": "groq",
+ "model": "qwen/qwen3.8-27b",
+ "latency_ms": 2203,
+ "cached": false,
+ "rate_limit": [
+  998,
+  6601,
+  28.98
+ ]
+}

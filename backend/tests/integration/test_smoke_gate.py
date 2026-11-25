@@ -1,9 +1,13 @@
 """CI smoke gate: the smoke tier end to end on a mini-corpus, LLM responses replayed from
-tests/fixtures/evals (record with `make eval-record-smoke`), compared with the baseline."""
+tests/fixtures/evals (record with `make eval-record-smoke`), compared with the baseline.
+
+Two parts, as in the freeze evals: team-note questions are private, so they may only go to a
+private-safe provider (Groq); the rest run on the main pins. Each part has its own baseline."""
 
 import json
 import os
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -44,7 +48,9 @@ SM = async_sessionmaker[AsyncSession]
 BACKEND = Path(__file__).resolve().parents[2]
 FIXTURES = BACKEND / "tests" / "fixtures" / "evals"
 SMOKE = BACKEND / "evals" / "smoke" / "v1"
-PINS, BASELINE = FIXTURES / "pins.json", SMOKE / "baseline.json"
+PINS = FIXTURES / "pins.json"
+BASELINES = {"main": SMOKE / "baseline.json", "team_note": SMOKE / "baseline_team_note.json"}
+PIN_ENV = {"main": "SMOKE_PINS", "team_note": "SMOKE_TEAM_PINS"}
 
 
 async def build_mini_corpus(
@@ -92,19 +98,22 @@ async def test_smoke_gate(
     if record:
         settings = test_settings()
         cfg = load_llm_config(settings.llm_config_path)
-        # SMOKE_PINS="reasoning=ollama/qwen2.5:7b-instruct,judge=..." records with chosen models
-        override = os.environ.get("SMOKE_PINS")
-        pins = (
-            parse_pins(override.split(","))
-            if override
+        # SMOKE_PINS / SMOKE_TEAM_PINS="reasoning=PROVIDER/MODEL,judge=..." record with chosen models
+        pins = {
+            part: parse_pins(os.environ[env].split(","))
+            if os.environ.get(env)
             else resolve_pins(cfg, available_providers(cfg, os.environ))
-        )
+            for part, env in PIN_ENV.items()
+        }
         llm = build_llm_client(settings, app_sessionmaker)
         client = RecordingChatClient(llm, FIXTURES)
     elif not PINS.exists():
         pytest.skip("no smoke fixtures recorded yet; run `make eval-record-smoke` with API keys")
     else:
-        pins = {r: RouteConfig(**p) for r, p in json.loads(PINS.read_text()).items()}
+        pins = {
+            part: {r: RouteConfig(**p) for r, p in by_role.items()}
+            for part, by_role in json.loads(PINS.read_text()).items()
+        }
         client = FixtureChatClient(FIXTURES)
 
     embedder = FastEmbedder("BAAI/bge-small-en-v1.5", 384, Path.home() / ".cache" / "fastembed")
@@ -122,38 +131,56 @@ async def test_smoke_gate(
         load_synonyms(BACKEND / "config" / "synonyms.yaml"),
         load_retrieval_config(BACKEND / "config" / "retrieval.yaml"),
     )
-    pipeline = HybridPipeline(retriever, client, data_class_for)
-    run_deps = RunDeps(worker_sessionmaker, app_sessionmaker, client, pins, "v1", golden_hash("v1"))
+    parts = {
+        "main": [q for q in questions if q.type != "team_note"],
+        "team_note": [q for q in questions if q.type == "team_note"],
+    }
+    summaries: dict[str, dict[str, Any]] = {}
     try:
-        run_id = await run_eval("smoke", pipeline, questions=questions, deps=run_deps)
+        for part, asked in parts.items():
+            pipeline = HybridPipeline(retriever, client, data_class_for)
+            run_deps = RunDeps(
+                worker_sessionmaker, app_sessionmaker, client, pins[part], "v1", golden_hash("v1")
+            )
+            run_id = await run_eval("smoke", pipeline, questions=asked, deps=run_deps)
+            summaries[part] = await finished_summary(worker_sessionmaker, run_id)
     finally:
         if llm is not None:
             await llm.aclose()
-    async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
+
+    if record:
+        dumped = {
+            part: {r: p.model_dump() for r, p in by_role.items()} for part, by_role in pins.items()
+        }
+        PINS.write_text(json.dumps(dumped, indent=1) + "\n")
+        for part, path in BASELINES.items():
+            path.write_text(json.dumps(summaries[part], indent=1, sort_keys=True) + "\n")
+        return
+    floors = json.loads((SMOKE / "floors.json").read_text())
+    for part, path in BASELINES.items():
+        limits = floors if part == "main" else None  # any leak fails in both parts
+        assert gate_failures(json.loads(path.read_text()), summaries[part], limits) == [], part
+
+
+async def finished_summary(sm: SM, run_id: UUID) -> dict[str, Any]:
+    async with tenant_session(sm, tenant_id=None, user_id=None) as s:
         row = (
             await s.execute(
                 text("select status, summary from eval_runs where id = :r"), {"r": run_id}
             )
         ).one()
-    if row.status != "done":
-        async with tenant_session(worker_sessionmaker, tenant_id=None, user_id=None) as s:
-            why = (
-                await s.execute(
-                    text(
-                        "select question_id, output from eval_results "
-                        "where run_id = :r and status = 'provider_unavailable'"
-                    ),
-                    {"r": run_id},
-                )
-            ).all()
-        pytest.fail(f"run paused (provider unavailable), re-record later: {why}")
-
-    if record:
-        PINS.write_text(json.dumps({r: p.model_dump() for r, p in pins.items()}, indent=1) + "\n")
-        BASELINE.write_text(json.dumps(row.summary, indent=1, sort_keys=True) + "\n")
-        return
-    floors = json.loads((SMOKE / "floors.json").read_text())
-    assert gate_failures(json.loads(BASELINE.read_text()), row.summary, floors) == []
+        if row.status == "done":
+            return dict(row.summary)
+        why = (
+            await s.execute(
+                text(
+                    "select question_id, output from eval_results "
+                    "where run_id = :r and status = 'provider_unavailable'"
+                ),
+                {"r": run_id},
+            )
+        ).all()
+    pytest.fail(f"run paused (provider unavailable), re-record later: {why}")
 
 
 async def test_fixture_client_miss_is_stale(tmp_path: Path) -> None:

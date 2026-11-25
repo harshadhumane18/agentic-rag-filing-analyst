@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [], \"final_claim\": null, \"leader\": null, \"abstain\": true, \"abstain_reason\": \"The provided context passages do not contain Apple Inc.'s net cash from operating activities for fiscal 2024. The passages cover segment operating income, net sales, deferred revenue, earnings per share, financial instruments, fiscal year details, segment performance, gross margins, operating expenses, tax provisions, tax payables, capital returns, exhibits, tax credit carryforwards, uncertain tax positions, and leases, but not the cash flow statement line item for net cash from operating activities.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 3220,
+  "output_tokens": 492
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 9971,
+ "cached": false,
+ "rate_limit": null
+}

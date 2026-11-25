@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [{\"text\": \"Net interest income increased due to: (1) impact of balance sheet mix and reinvestments in the investment securities portfolio; (2) higher revolving balances in Card Services; (3) higher Markets net interest income; and (4) higher wholesale deposit balances. These factors were largely offset by lower average deposit balances in CCB and deposit margin compression across the lines of business.\", \"kind\": \"textual\", \"citations\": [7]}], \"final_claim\": 0, \"leader\": null, \"abstain\": false, \"abstain_reason\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2639,
+  "output_tokens": 401
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 7989,
+ "cached": false,
+ "rate_limit": null
+}

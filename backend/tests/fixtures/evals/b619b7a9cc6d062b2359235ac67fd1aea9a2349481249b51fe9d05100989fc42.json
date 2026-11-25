@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [{\"text\": \"New international trade restrictions such as tariffs and export controls could increase the cost of Apple's products and the components and raw materials used in them, and could require the company to change suppliers, restructure business relationships and operations, or cease offering and distributing affected products, services, and third‑party applications. Adapting to such restrictions can be expensive, time‑consuming, and disruptive, and they may be announced with little or no advance notice, creating uncertainty that Apple may not be able to fully mitigate.\", \"kind\": \"textual\", \"citations\": [2]}], \"final_claim\": 0, \"leader\": null, \"abstain\": false, \"abstain_reason\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2707,
+  "output_tokens": 593
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 8025,
+ "cached": false,
+ "rate_limit": null
+}

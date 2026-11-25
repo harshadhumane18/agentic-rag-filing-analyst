@@ -1,0 +1,18 @@
+{
+ "content": "{\"key_points\": [true, true, true, true, true], \"faithful\": true, \"unsupported_claims\": [], \"rationale\": \"The candidate's single claim directly mirrors the cited evidence, which explicitly states the same drivers (balance sheet mix, reinvestments, higher revolving balances, higher Markets NII, higher wholesale deposit balances) and the same offsets (lower CCB deposit balances, deposit margin compression). All five expected key points are present and accurately stated.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 894,
+  "output_tokens": 479
+ },
+ "provider": "groq",
+ "model": "qwen/qwen3.8-27b",
+ "latency_ms": 1210,
+ "cached": false,
+ "rate_limit": [
+  999,
+  6659,
+  10.057
+ ]
+}
