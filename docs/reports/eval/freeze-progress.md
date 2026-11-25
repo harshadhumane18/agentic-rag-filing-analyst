@@ -866,3 +866,19 @@ agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). 
 - Full suite in parts, nothing excluded (`~/filing-analyst-runs/test-step1.log`): make lint pass; unit 604; contract 7; security 44 (3 skipped);
   integration agent 77; llm 2; retrieval 14; top-level 173 (smoke gate included). "Deselected" are the default live/perf/nightly markers.
 - Bundle `~/backups/filing-analyst-2026-11-26-step1.bundle`.
+
+## 2026-11-26 01:15 IST — Step 2 (Task 8): confirmations before the exam
+
+- **GPU image rebuilt with the grader fix: confirmed.** `filing-analyst-backend:exam` (id `8dfc435310ed`, built 01:11–01:14 from commit `2f96fb7`, its own tag so later
+  builds can't change it). Checked inside: grader per-share fix (`_per_share_before`), Task 6 verifier (`shows(window`), Task 3 prompt, judge `max_tokens=2000`.
+- **Memory limit on the eval container: confirmed.** `docker inspect`: Memory 5368709120, MemorySwap 5368709120 (5 GB, no swap), from `~/filing-analyst-runs/exam.override.yml`.
+- **The runner resumes the same run id: confirmed.** `~/filing-analyst-runs/exam.sh`: the database decides (a non-void test run of a part is resumed, a done one is never touched,
+  two runs or a mismatch with the id file → refuse), ids saved to `exam-main.id` / `exam-team_note.id`; NVIDIA wait 5 min, Groq 2 min, Groq daily limit → wait for the
+  reset; stops after 90 min with no new scored question. 13 of 13 stub tests pass (`exam-test.sh`). Real guard query: no existing run for either part.
+- api, web, worker stopped. RAM available 11804 MiB. One systemd unit under `systemd-inhibit --what=sleep:idle:handle-lid-switch`. Linger is off: it survives VS Code closing, not a logout.
+- Pins: main reasoning `nvidia/nvidia/nemotron-3-ultra-550b-a55b`, judge `groq/qwen/qwen3.8-27b`, judge_secondary `groq/openai/gpt-oss-120b`; team notes reasoning
+  `groq/openai/gpt-oss-120b`, same judges, `--allow-same-family`. NVIDIA 20 requests/min. Configs (sha256): `retrieval.gpu.yaml` `819ce127feac…e696` (reranker on, CUDA),
+  `llm.eval.yaml` `fe626f2bbb74…2e7b`, `llm.yaml` `1ac26f1711d2…2a2d`. NVIDIA 200 in 4.1 s; Groq not at its daily limit; ollama switched off.
+- Test split: 396 = 388 main (lookup 101, calculation 114, comparison 118, narrative 19, unanswerable 36) + 8 team notes. Golden v2: 0 lines changed since 749598f.
+- Bar: FREEZE-PLAN.md section 2 as of commit `b6ce7ac` (owner's edits of 2026-11-24/25: narrative without "beats hybrid"; agent vs hybrid measured on dev). No change since.
+- Known and unchanged: on a resume the runner asks again questions saved as `error` (not `scored`); a finished run is never resumed. No tuning from here on.
