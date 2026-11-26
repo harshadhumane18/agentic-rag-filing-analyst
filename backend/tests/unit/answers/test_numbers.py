@@ -129,8 +129,9 @@ def test_a_comparison_gap_is_not_signed_by_higher_or_lower() -> None:
     assert numeric_match(gap, "Meta had higher total revenue than Cisco by $65.05 billion.")
 
 
-def test_the_verifier_parser_is_unchanged() -> None:
-    # grading signs live in numeric_match only; extract_numbers (verifier, gold locator) is as before
+def test_the_verifier_parser_ignores_change_words() -> None:
+    # change words sign a figure only when grading; extract_numbers (verifier, gold locator) reads
+    # only an explicit minus sign (472b815)
     assert extract_numbers("decreased by 5.61%") == [ParsedNumber(Decimal("5.61"), "percent")]
 
 

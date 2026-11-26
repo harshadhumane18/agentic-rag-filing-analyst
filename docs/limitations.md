@@ -1,7 +1,8 @@
 # Limitations
 
 Moved from the README on 2026-11-26, word for word (links adjusted to this folder). It describes the state before the golden v2 test run;
-the later measurements are in [the evaluation reports](reports/eval/).
+the later measurements are in [the evaluation reports](reports/eval/). Out of date since the test run: the first point
+(see [the test results](reports/eval/2026-11-26-test-final.md)) and "Interactive use is fine" (test-run latency p95 is 90.0 s).
 
 - **The accuracy numbers come from a local 7B model.** Calculations (0.11 correct) and multi-company comparisons (0.12) are weak at that size. The production-model run is pending, quota-bound.
 - **The golden set is generated, then frozen.** XBRL templates, LLM-drafted narrative questions filtered by quote checks, and unanswerables. Two of its "future period" questions have since become answerable (see the failure analysis). There is no human-labelled set yet. The Review page is built for an owner spot check of 20 answers, which hasn't been done yet. The NLI calibration labels are by construction, not human ([ADR-0010](adr/0010-nli-claim-verification.md)).

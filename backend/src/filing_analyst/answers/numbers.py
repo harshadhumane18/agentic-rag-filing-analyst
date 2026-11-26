@@ -140,7 +140,7 @@ def graded_numbers(text: str) -> list[ParsedNumber]:
     """Figures as the grader reads them: signed by a minus sign or by the change word right before
     them, and per share when "per share" comes before or after them. A figure whose sign and word
     disagree ("increased by -5%") is left out: it matches nothing. extract_numbers (the
-    verifier's and the gold locator's parser) is unchanged."""
+    verifier's and the gold locator's parser) reads only an explicit minus sign, never words."""
     out: list[ParsedNumber] = []
     for m in _NUM.finditer(text):
         parsed = extract_numbers(m.group(0))

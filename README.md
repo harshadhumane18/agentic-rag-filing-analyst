@@ -4,8 +4,8 @@ A research assistant for financial analysts. It answers multi-step questions ove
 
 ## Key results
 
-Measured on the held-out **test** split of the golden set (v2) with the agent answering on NVIDIA Nemotron 3 Ultra
-(run `137443fa-8a24-42a4-b090-4dae5a2a78f1`; leak probes: run `43d1c43c-7e5d-42dd-83ef-ab4157eb1958`).
+Measured on the held-out **test** split of the golden set (v2), with the agent answering on NVIDIA Nemotron 3 Ultra
+(run `137443fa-8a24-42a4-b090-4dae5a2a78f1`).
 
 | Metric | Test result [95% CI] | n |
 |---|---|---|
@@ -17,17 +17,19 @@ Measured on the held-out **test** split of the golden set (v2) with the agent an
 | Comparison correct | 0.96 [0.90, 0.98] | 118 |
 | Abstention recall (unanswerable questions declined) | 1.00 [0.90, 1.00] | 36 |
 
-**Cross-team leaks: 0 in 2 probes** (private team-note questions asked from another team, test split).
+**Cross-team leaks: 0 in 2 probes** (leak rate 0.00 [0.00, 0.66]; private team-note questions asked from another team, test split;
+run `43d1c43c-7e5d-42dd-83ef-ab4157eb1958`, answered by Groq gpt-oss-120b because the router keeps private notes away from NVIDIA).
 
-**Agent vs hybrid RAG** (dev split, re-scored, paired): correct answers **+0.49 [+0.39, +0.59]**, n = 143.
+**Agent vs hybrid RAG** (dev split, re-scored, paired): correct answers **+0.49 [+0.39, +0.59]**, n = 143
+([report](docs/reports/eval/2026-11-25-dev-agent-vs-hybrid-rescored.md)).
 
 Full evaluation reports: [`docs/reports/eval/`](docs/reports/eval/)
 
 ## How it was evaluated
 
-- **Golden set v2, 543 questions**, split into dev (147) and a held-out test part (396) by a hash of the question id and then frozen. Fixes were chosen on dev; the results above come from test.
+- **Golden set v2, 543 questions**, split into dev (147) and a held-out test part (396) by a hash of the question id and then frozen. Fixes were chosen on dev; the Key results table comes from test.
 - **456 numeric questions are generated from XBRL facts** (lookups, calculations, comparisons); the rest are narrative, team-note and unanswerable questions.
-- **Code grades what code can:** numbers, abstentions and leaks. A judge model from a **different model family** than the answer model grades free-text answers and a sample of the numeric ones.
+- **Code grades what code can:** numbers, abstentions and leaks. In the main run, a judge model from a **different model family** than the answer model grades free-text answers and a sample of the numeric ones.
 - **95% confidence intervals** on every metric, and paired comparisons between systems ([ADR-0015](docs/adr/0015-paired-eval-statistics.md)).
 - **Every number is traceable** to a run id and a report file in [`docs/reports/eval/`](docs/reports/eval/).
 
@@ -46,7 +48,7 @@ flowchart LR
   AG --> T3[calculate] --> CALC[(calc sandbox<br/>no network)]
   AG --> T4[ingest_company<br/>needs approval]
   AG --> LLM[LLM client<br/>routing · fallback · cache · accounting]
-  LLM --> P1[Groq / Gemini free tiers]
+  LLM --> P1[NVIDIA / Groq / Gemini free tiers]
   LLM --> P2[Ollama local GPU]
   API --> PG[(Postgres 16 + pgvector<br/>RLS on every tenant table<br/>checkpoints · jobs · memories)]
   W[Ingestion worker<br/>EDGAR → sections, tables, XBRL → chunks, embeddings] --> PG

@@ -1,6 +1,6 @@
 # Cost and latency
 
-Measured 2026-10-28 on the development laptop (RTX 4050 6 GB, local Postgres). The queries behind each number are listed at the end. "As-if-paid" cost uses the list prices in `config/llm.yaml`. The actual spend is $0: free tiers and a local model.
+Each section is dated. The first measurements were made 2026-10-28 on the development laptop (RTX 4050 6 GB, local Postgres). The queries behind each number are listed at the end. "As-if-paid" cost uses the list prices in `config/llm.yaml`. The actual spend is $0: free tiers and a local model.
 
 ## Freeze test run (2026-11-26)
 

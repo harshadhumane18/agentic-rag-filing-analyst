@@ -928,7 +928,7 @@ agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). 
 - Claims checked in code: hash split (`assign_split`), calc sandbox (`read_only`, `cap_drop: [ALL]`, internal network), circuit breaker and kill switch
   (`llm/resilience.py`, `llm/switches.py`), job leases (ADR-0004, `jobs/queue.py`), NOBYPASSRLS roles (migrations 0001, 0005), CI jobs (`ci.yml`),
   leak probes ask another team's note question (`gen_templates.py`).
-- All 27 README links to `docs/` exist; every `make` target named exists in the Makefile. Banned-word scan: none found.
+- All 39 README links to `docs/` (30 distinct paths) exist; every `make` target named exists in the Makefile. Banned-word scan: none found.
 
 ### Number-to-source table (each re-read with grep against its file: all found once)
 
@@ -946,3 +946,42 @@ agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). 
 | 543 questions, dev 147, test 396, 456 numeric | `load_golden('v2')` + `assign_split` (command output) | — |
 | 32 companies | Makefile `ingest-all` | — |
 | 15 ADRs | `ls docs/adr` | — |
+
+## 2026-11-26 06:58 IST — Step 5: whole-branch review (fresh subagent, read-only) and fixes
+
+**Bugs that change answers or grades: recorded, NOT fixed (FINISH-PLAN step 5; no changes after the exam started).**
+1. **Verifier rejects a negative claim against a passage that states the decrease in words.** Since `472b815`, `extract_numbers` reads a
+   leading minus, and the prompt asks for "changed by -5.6% (a decrease)". A passage "Total revenue decreased 5.6%" gives +5.6, so
+   `_supports` fails (`agent/verify.py:124-131`; the size-only match covers only calculation results). Checked by me with a direct call:
+   claim -5.6 percent vs that passage → supported False. Not reproduced end to end; effect on the test run not measured.
+2. **Parser reads a hyphen after % as a minus.** "growth of 10%-15%" → [10, **-15**] in both `extract_numbers` and `graded_numbers`
+   (reproduced by me). `numbers.py:27` lookbehind does not exclude `%`. Also "$-5" parses with no unit (reported, not checked).
+3. Suspicion (reviewer, not checked): `rescore_cmd` rewrites the whole run summary, so a hand-added summary key would be lost.
+4. Config comment (not fixed: changing `llm.yaml` would change its pinned sha256): `config/llm.yaml` says waits go "1-2 .. 15-30 s", true only
+   when `FA_LLM_MAX_RETRY_WAIT_S` ≥ 30 (65 in the eval make targets); default 5.0 (`config.py:38`).
+
+**Tests:** `test_the_verifier_parser_is_unchanged` and the `graded_numbers` docstring said `extract_numbers` is unchanged; false since `472b815`
+(explicit minus). Renamed to `test_the_verifier_parser_ignores_change_words`, comment and docstring corrected (no behaviour change).
+Not added (would test bugs 1–2, which are not being fixed): a negative claim vs a passage, a "%-" range. The smoke gate's team-note part has
+baseline correct 0.0 (n=3) and no floors: it only catches leaks.
+
+**Lint/types:** reviewer found nothing. **Secrets:** reviewer found none in the diff.
+
+**Docs fixed:** README key-results line no longer implies the leak run used Nemotron (it used Groq gpt-oss-120b); leak line now has its
+interval [0.00, 0.66] and run id; "the results above come from test" → "the Key results table comes from test" (agent vs hybrid is dev);
+"different model family" scoped to the main run (the team-note run is same-family); agent-vs-hybrid line links its report; the dev
+re-scored report got a header with both run ids; diagram providers now include NVIDIA; `docs/limitations.md` header names the points
+out of date; `cost-latency.md` opening no longer reads as if all of it was measured 2026-10-28.
+**Not changed (owner's README rules):** Key results shows only bars met (FINISH-PLAN step 4); the README does not link `docs/limitations.md`.
+
+**Secret scan:** `zricethezav/gitleaks:v8.28.0` (local image `sha256:cdbb7c955abc`), `git --log-opts=--all`: 234 commits scanned, "no leaks found".
+`.env` and `data/` are untracked (`git ls-files` → 0) and ignored by `.gitignore` lines 1 and 7.
+
+## 2026-11-26 07:03 IST — Step 5: checks
+
+- Full suite in parts (`~/filing-analyst-runs/test-step5.log`, nothing excluded beyond the default live/perf/nightly markers): make lint pass;
+  unit 604; contract 7; security 44 (3 skipped); integration agent 77; llm 2; retrieval 14; top-level 173 (smoke gate included). exit=0.
+- After the review edits: `make lint` pass again; `tests/unit/answers/test_numbers.py` 60 passed.
+- `make web-test`: lint and typecheck pass; 11 files, 49 tests passed.
+- e2e: `docker compose start api worker web` (existing containers; api/worker image `filing-analyst-backend:gpu`, created 2026-11-25 09:24 IST,
+  not rebuilt), then `make e2e`: **1 passed** (`smoke.spec.ts`: ask a question, watch the agent work, open a cited source).

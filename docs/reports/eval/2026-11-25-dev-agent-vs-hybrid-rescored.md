@@ -1,3 +1,8 @@
+# Agent vs hybrid on dev, re-scored (golden v2, dev split)
+
+Paired comparison of the Task 2 runs: hybrid `a741a10a-c27e-425e-add1-6e36d2e5d4a0` (A)
+vs agent `f5badb84-3a3d-407a-a1ed-4530e534b13c` (B), after both were re-scored with the corrected grader (`6fd0315`).
+Recorded in `freeze-progress.md` (question E).
 
 ### all
 
