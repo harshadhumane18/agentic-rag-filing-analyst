@@ -882,3 +882,37 @@ agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). 
 - Test split: 396 = 388 main (lookup 101, calculation 114, comparison 118, narrative 19, unanswerable 36) + 8 team notes. Golden v2: 0 lines changed since 749598f.
 - Bar: FREEZE-PLAN.md section 2 as of commit `b6ce7ac` (owner's edits of 2026-11-24/25: narrative without "beats hybrid"; agent vs hybrid measured on dev). No change since.
 - Known and unchanged: on a resume the runner asks again questions saved as `error` (not `scored`); a finished run is never resumed. No tuning from here on.
+
+- 2026-11-26 02:58 IST, exam running: `main running scored=121 last 21:28:51 UTC`. Only nvidia and groq so far.
+- 2026-11-26 05:24 IST, exam running: `main running scored=260 last 23:53:23 UTC`.
+
+## 2026-11-26 06:44 IST — Step 2 (Task 8): exam finished
+
+- `exam.log`: "EXAM COMPLETE" at 2026-11-26 06:42:25. Unit `fa-exam` inactive.
+- Main run `137443fa-8a24-42a4-b090-4dae5a2a78f1`: status done (19:46:12 → 01:01:28 UTC). eval_results: **scored 386, error 2** (388 questions).
+  The 2 errors: `lookup-070` and `narrative-006`, both "all providers failed: nvidia/…:malformed" (repeated malformed NVIDIA replies).
+  Per FINISH-PLAN they count as they are and were not asked again.
+- Team-note run `43d1c43c-7e5d-42dd-83ef-ab4157eb1958`: status done (01:02:06 → 01:12:18 UTC), **scored 8**, no errors.
+- Test runs in eval_runs with `:test:` in golden_hash: only these two.
+- Pauses (all on the same main run, resumed by exam.sh with the same id): 5 × "all providers failed: nvidia…:timeout" (04:39–05:27 IST),
+  and 1 crash at 04:28 IST (exit 1): an NVIDIA `bad_request (400)` in the agent's `plan` node was raised out of the runner (traceback in
+  `~/filing-analyst-runs/exam-eval.log`). No row had been saved for the question in flight, so the resume asked it again. Recorded as a
+  bug (a provider 400 should end one question, not the run), **not fixed** (no code changes after the exam started).
+- Providers in llm_calls, 2026-11-25 19:46 → 2026-11-26 01:13 UTC (both runs): **only nvidia and groq.**
+  nvidia nemotron-3-ultra reasoning: ok 1804, malformed 85, timeout 31, bad_request 1, cache_hit 42.
+  groq qwen3.8-27b judge: ok 125, rate_limited 24. groq gpt-oss-120b: judge_secondary ok 24, reasoning ok 31.
+  The 42 cache hits are spread over the whole run (01:20–02:45 and 06:14–06:31 IST), not only after pauses; cause not checked.
+  Questions with a cache hit have a lower latency than a fresh call would give.
+
+## 2026-11-26 06:47 IST — Step 3: test reports
+
+- Generated with `scripts.evals report` / `failures` (worker image, reads stored scores; no LLM calls):
+  `2026-11-26-test-agent.md` (main), `2026-11-26-test-teamnote.md`, `2026-11-26-test-failures.md` (+ a hand-written reading).
+- Full table against the bar: `2026-11-26-test-final.md`. Must hit **met 9 of 15**: faithfulness 0.99 [0.95, 1.00] (n=119), cross-team leak 0 in 2 probes,
+  accuracy when answered 0.99 [0.97, 1.00] (n=280), correct 0.81 [0.76, 0.84] (n=388), numeric 0.82 [0.77, 0.86] (n=333), calculation 0.86 [0.78, 0.91] (n=114),
+  comparison 0.96 [0.90, 0.98] (n=118), abstention recall 1.00 [0.90, 1.00] (n=36), agent vs hybrid (dev) +0.49 [+0.39, +0.59] (n=143).
+  **Not met 6:** lookup 0.61 [0.52, 0.70] (n=101), narrative 0.21 [0.09, 0.43] (n=19), citation precision 0.31 [0.25, 0.36] (n=280), hit@10 0.10 [0.07, 0.14] (n=308),
+  abstention precision 0.34 [0.26, 0.43] (n=106), latency p95 90.0 s (n=350).
+- Main cause of the misses: 53 of 75 failures are `time_budget_exhausted` abstentions (lookup 27, calculation 16, narrative 6, comparison 4).
+- Every table value was grep-checked against `2026-11-26-test-agent.md` (13 of 13 found).
+- `docs/reports/cost-latency.md`: new "Freeze test run" section (split: model p95 81.5 s, retries p95 0.4 s, own p95 15.0 s; NVIDIA call p50 4.7 s / p95 18.6 s).
