@@ -6,3 +6,12 @@ __pycache__/
 .ruff_cache/
 data/
 *.egg-info/
+
+# Internal planning notes: kept locally, not published
+FREEZE-PLAN.md
+FINISH-PLAN.md
+docs/reports/eval/freeze-progress.md
+docs/superpowers/
+DESIGN.md
+PRODUCT.md
+.superpowers/

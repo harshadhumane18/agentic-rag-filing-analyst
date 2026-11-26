@@ -165,4 +165,3 @@ CI (`.github/workflows/ci.yml`) needs no API keys: LLM-dependent checks replay r
   - [0013 memory](docs/adr/0013-memory-explicit-and-postgres-only.md)
   - [0014 measured deterministic guardrails](docs/adr/0014-deterministic-measured-guardrails.md)
   - [0015 paired eval statistics](docs/adr/0015-paired-eval-statistics.md)
-- **Design spec:** [the full design](docs/superpowers/specs/2026-10-23-agentic-rag-filing-analyst-design.md), and the milestone plans in `docs/superpowers/plans/`.
