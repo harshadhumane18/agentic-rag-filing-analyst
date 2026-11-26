@@ -985,3 +985,59 @@ out of date; `cost-latency.md` opening no longer reads as if all of it was measu
 - `make web-test`: lint and typecheck pass; 11 files, 49 tests passed.
 - e2e: `docker compose start api worker web` (existing containers; api/worker image `filing-analyst-backend:gpu`, created 2026-11-25 09:24 IST,
   not rebuilt), then `make e2e`: **1 passed** (`smoke.spec.ts`: ask a question, watch the agent work, open a cited source).
+
+## 2026-11-26 07:03 IST — MORNING SUMMARY
+
+### 1. Steps
+
+| Step | State | Commit |
+|---|---|---|
+| 0 Preflight | done | (entry 2026-11-26 00:49) |
+| 1 Task 7, smoke gate re-recorded | done | `2f96fb7` |
+| 2 Task 8, the exam | done: "EXAM COMPLETE" 06:42:25. Main `137443fa` 386 scored + 2 errors; team notes `43d1c43c` 8 scored. Only nvidia and groq. | `55f9ada` (confirmations), results in `f058c12` |
+| 3 Reports | done | `f058c12` |
+| 4 README | done | `60aabe1` |
+| 5 Review, tests, e2e, secret scan | done | `d407c25` |
+| 6 This summary, containers stopped | done | this commit |
+
+Nothing unfinished. No second test run was started. Bundles (all "is okay"): `~/backups/filing-analyst-2026-11-26-step3.bundle`, `-step4`, `-step5`, `-step6`.
+
+### 2. Test table against the bar (main run, 388 questions; full file `docs/reports/eval/2026-11-26-test-final.md`)
+
+| Metric | Must hit | Test [95% CI] (n) | |
+|---|---|---|---|
+| Faithfulness | 0.93 | 0.99 [0.95, 1.00] (119) | met |
+| Cross-team leak | 0 | 0 in 2 probes (team-note run) | met |
+| Accuracy when answered | 0.80 | 0.99 [0.97, 1.00] (280) | met |
+| Correct overall | 0.60 | 0.81 [0.76, 0.84] (388) | met |
+| Numeric accuracy | 0.60 | 0.82 [0.77, 0.86] (333) | met |
+| Lookup correct | 0.80 | 0.61 [0.52, 0.70] (101) | **not met** |
+| Calculation correct | 0.55 | 0.86 [0.78, 0.91] (114) | met |
+| Comparison correct | 0.50 | 0.96 [0.90, 0.98] (118) | met |
+| Narrative correct | 0.50 | 0.21 [0.09, 0.43] (19) | **not met** |
+| Citation precision | 0.70 | 0.31 [0.25, 0.36] (280) | **not met** |
+| hit@10 | 0.45 | 0.10 [0.07, 0.14] (308) | **not met** |
+| Abstention recall | 0.90 | 1.00 [0.90, 1.00] (36) | met |
+| Abstention precision | 0.60 | 0.34 [0.26, 0.43] (106) | **not met** |
+| Latency p95 | ≤ 20 s | 90.0 s (350 uncached) | **not met** |
+| Agent vs hybrid (dev, pre-tuning) | CI above 0 overall | +0.49 [+0.39, +0.59] (143) | met |
+
+Must hit: 9 of 15 met. Main reason for the misses: 53 of 75 failures were `time_budget_exhausted` abstentions (90 s budget includes NVIDIA
+waits; 31 timeouts and 85 malformed replies in the run). Team notes: correct 0.25 [0.07, 0.59] (n=8).
+
+### 3. Review and tests
+
+- Review (fresh subagent, read-only): **2 bugs recorded, not fixed** (step 5 entry): the verifier rejects a "-5.6%" claim against a passage
+  saying "decreased 5.6%"; "10%-15%" parses as 10 and -15. Docs and a misleading test name/docstring fixed. No lint or secret findings.
+- make lint pass; unit 604, contract 7, security 44 (3 skipped), agent 77, llm 2, retrieval 14, top-level 173; web-test 49; e2e 1 passed.
+- gitleaks v8.28.0 over all history: 234 commits, no leaks. `.env` and `data/` untracked.
+- Exam incident: one NVIDIA 400 crashed the runner at 04:28 (recorded as a bug; resumed same run id).
+
+### 4. Left for the owner
+
+- Licence (not added).
+- Human checks: judge vs human labels is 0 of 40 labelled; the Review-page spot check is not done.
+- Decide on the 2 recorded bugs, the provider-400 crash, and the `llm.yaml` wait comment (all left unfixed by the plan's rules).
+- Optional: link `docs/limitations.md` from the README (left out per step 4); the README shows only bars met, with a link to all reports.
+- Merge `m13-freeze` into main, tag, push (none done; no remote added).
+- FINISH-PLAN.md is local only (in `.git/info/exclude`).
