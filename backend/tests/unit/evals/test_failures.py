@@ -54,3 +54,21 @@ def test_m9_outcomes_have_their_own_modes() -> None:
     assert classify(LOOKUP, abst, {"abstain_reason": "truncated_output"}) == "unparseable"
     assert classify(LOOKUP, answered, {"partial": True}) == "partial"
     assert classify(LOOKUP, answered, {"final_claim": None, "claims": [{}]}) == "no_final_value"
+
+
+def test_a_v2_run_is_analysed_against_the_v2_golden_set() -> None:
+    # v1 and v2 reuse ids ("calculation-010" is Citigroup's FCF in v1, Cisco's revenue change in
+    # v2): a v2 run read against v1 gave wrong questions and a wrong failure count (2026-11-24).
+    from filing_analyst.evals.failures import analyse_run
+
+    rows = [
+        {
+            "question_id": "calculation-010",
+            "scores": {"correct": False, "abstained": True, "hit_at_10": 0.0},
+            "output": {"answer": {"abstain_reason": "insufficient verified evidence"}},
+        }
+    ]
+    (f,) = analyse_run("v2", rows)
+    assert "Cisco" in f.question.question
+    (f1,) = analyse_run("v1", rows)
+    assert "Cisco" not in f1.question.question

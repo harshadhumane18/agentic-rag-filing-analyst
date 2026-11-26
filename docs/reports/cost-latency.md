@@ -1,6 +1,29 @@
 # Cost and latency
 
-Measured 2026-10-28 on the development laptop (RTX 4050 6 GB, local Postgres). The queries behind each number are listed at the end. "As-if-paid" cost uses the list prices in `config/llm.yaml`. The actual spend is $0: free tiers and a local model.
+Each section is dated. The first measurements were made 2026-10-28 on the development laptop (RTX 4050 6 GB, local Postgres). The queries behind each number are listed at the end. "As-if-paid" cost uses the list prices in `config/llm.yaml`. The actual spend is $0: free tiers and a local model.
+
+## Freeze test run (2026-11-26)
+
+The agent on the golden v2 test split ([report](eval/2026-11-26-test-agent.md), run `137443fa`, 388 questions). Answer
+model `nvidia/nemotron-3-ultra-550b-a55b` on NVIDIA's free endpoint, paced at 20 requests/min
+(`config/llm.eval.yaml`); judges on Groq's free tier. Measured on the development laptop, reranker on the GPU.
+
+| Measure | Value |
+|---|---|
+| Per question, p50 / p95 (350 questions without a cache hit) | 36.8 s / 89.9 s |
+| Model time per question, p50 / p95 | 36.7 s / 81.5 s |
+| Retry waits per question, p95 | 0.4 s |
+| Own time per question (pipeline minus model and retries), p50 / p95 | 0.2 s / 15.0 s |
+| NVIDIA answer-model call, p50 / p95 (1,804 ok calls) | 4.7 s / 18.6 s |
+| Groq judge call (qwen3.8-27b), p50 / p95 (125 ok calls) | 1.4 s / 2.6 s |
+| Tokens per question, mean / median (386 scored) | 9,522 / 9,113 |
+| Cost at configured prices | $0 (the NVIDIA trial is priced $0 in `config/llm.yaml`) |
+
+The report's own p95 is 90,033 ms (90.0 s, `scripts.evals report`); the split above comes from a
+per-question SQL split of `llm_calls` (a local script, not in the repo) and gives 89.9 s on the same 350 questions. The agent has a 90 s budget, and that budget
+includes provider waits and retries, so p95 sits at the budget. Questions are matched to calls by time window.
+Team-note run (`43d1c43c`, 8 questions, Groq gpt-oss-120b): p50 76.0 s / p95 90.1 s; model time p50 3.1 s, so most of
+its time is not model time (not investigated). Cost at list prices for that run: $0.0103.
 
 ## M9 full runs (2026-11-01)
 

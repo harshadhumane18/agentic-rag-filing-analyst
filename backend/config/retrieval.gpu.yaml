@@ -1,0 +1,16 @@
+# retrieval.yaml with the reranker on, for machines with a CUDA GPU (docker-compose.gpu.yml sets
+# FA_RETRIEVAL_CONFIG_PATH to this file). Golden v2 dev, retrieval tier, 115 scorable questions,
+# 2026-11-25: hit@10 0.19 -> 0.23, +0.03 [-0.03, +0.10] (runs f22a57f9, 7f4bfa3d); the interval
+# includes 0. Retrieval p95 24 -> 648 ms on an RTX 4050 laptop GPU (+624 ms; limit +1 s).
+# Retrieval defaults, chosen by the M3 benchmark (docs/reports/eval/2026-10-27-retrieval-benchmark.md,
+# ADR-0007, ADR-0008). Rule: a stage is on by default only if hit@10 improves with non-overlapping
+# CIs, or by >= 2pp while adding < 200 ms p95.
+strategy: section_tables   # ADR-0007: only strategy that keeps tables addressable; no measured loss
+vector: true
+auto_filters: true         # row 2: hit@10 0.14 -> 0.29, p95 49 -> 39 ms (run 0dfd139e)
+keyword: false             # row 3: +0pp hit@10, +298 ms p95 (run 96800124)
+rerank: true               # bge-reranker-base on the GPU, top 30
+rerank_model: BAAI/bge-reranker-base   # the reranker to enable when a GPU makes it affordable
+rewrite: "off"             # rules -1pp (run 02b4021e), LLM -1pp and +4 s (run ff269561)
+candidates: 30
+fusion_k: 60

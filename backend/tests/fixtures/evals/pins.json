@@ -1,14 +1,30 @@
 {
- "reasoning": {
-  "provider": "ollama",
-  "model": "qwen2.5:7b-instruct"
+ "main": {
+  "reasoning": {
+   "provider": "nvidia",
+   "model": "nvidia/nemotron-3-ultra-550b-a55b"
+  },
+  "judge": {
+   "provider": "groq",
+   "model": "qwen/qwen3.8-27b"
+  },
+  "judge_secondary": {
+   "provider": "groq",
+   "model": "openai/gpt-oss-120b"
+  }
  },
- "judge": {
-  "provider": "groq",
-  "model": "openai/gpt-oss-20b"
- },
- "judge_secondary": {
-  "provider": "groq",
-  "model": "openai/gpt-oss-120b"
+ "team_note": {
+  "reasoning": {
+   "provider": "groq",
+   "model": "openai/gpt-oss-120b"
+  },
+  "judge": {
+   "provider": "groq",
+   "model": "qwen/qwen3.8-27b"
+  },
+  "judge_secondary": {
+   "provider": "groq",
+   "model": "openai/gpt-oss-120b"
+  }
  }
 }

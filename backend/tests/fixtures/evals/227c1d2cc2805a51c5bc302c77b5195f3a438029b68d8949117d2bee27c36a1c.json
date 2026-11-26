@@ -1,0 +1,18 @@
+{
+ "content": "{\n  \"key_points\": [false],\n  \"faithful\": true,\n  \"unsupported_claims\": [],\n  \"rationale\": \"The expected key point is 'above 74%.' The candidate states 73.9%, which is below 74%, so the key point is not met. Both claims are directly supported by the cited evidence tables showing Services gross margin of $71,050 million and 73.9% for FY2024.\"\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 742,
+  "output_tokens": 483
+ },
+ "provider": "groq",
+ "model": "qwen/qwen3.8-27b",
+ "latency_ms": 1218,
+ "cached": false,
+ "rate_limit": [
+  996,
+  6609,
+  38.94
+ ]
+}

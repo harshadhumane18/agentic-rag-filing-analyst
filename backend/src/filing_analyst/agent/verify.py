@@ -60,14 +60,19 @@ def _key(ref: EvidenceRef) -> tuple[str, str]:
 _FORM_PERIOD = re.compile(
     r"\b(?:10-[KQ](?:/A)?|8-K|20-F|S-1|DEF\s?14A|Q[1-4]|H[12]|FY\s?'?\d{2,4}"
     r"|(?:Item|Note|Part)\s+\d+[A-Z]?)\b"
+    # the length of a reporting period ("13 weeks ended", "9 months ended")
+    r"|\b\d{1,2}[\s-]+(?:weeks?|months?)\s+ended\b"
     # the day in a date ("September 28, 2024", "Dec. 31, 2024"); the year is ignored below
     r"|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?=,?\s+\d{4})",
     re.I,
 )
 
 
-def claim_numbers(text: str) -> list[ParsedNumber]:
-    """Figures the claim asserts; form/period tokens and bare years ("fiscal 2024") aren't."""
+def claim_numbers(text: str, names: frozenset[str] = frozenset()) -> list[ParsedNumber]:
+    """Figures the claim asserts; form/period tokens, bare years ("fiscal 2024") and digits inside
+    a known company name ("Phillips 66") aren't."""
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.I)
     return [
         n
         for n in extract_numbers(_FORM_PERIOD.sub(" ", text))
@@ -80,6 +85,7 @@ class _Candidate:
     value: Decimal
     units: frozenset[str | None] | None  # claim units it can support; None = any (calculations)
     fact: FactRefModel | None = None
+    calc: bool = False
 
 
 # XBRL unit -> claim units it supports ("$6.08" and "6.08 per share" are both per-share prose)
@@ -104,7 +110,10 @@ def _candidates(ev: Evidence) -> list[_Candidate]:
         units = _FACT_UNITS.get(ev.ref.unit, frozenset({ev.ref.unit, None}))
         return [_Candidate(ev.ref.value, units, ev.ref)]
     if isinstance(ev.ref, CalcRef):
-        return [_Candidate(ev.ref.result, None)]
+        out = [_Candidate(ev.ref.result, None, calc=True)]
+        if "/" in ev.ref.expr and "100" not in ev.ref.expr:  # a ratio, stated as a percent
+            out.append(_Candidate(ev.ref.result * 100, frozenset({"percent"}), calc=True))
+        return out
     return [
         _Candidate(n.value * s, _chunk_units(n.unit))
         for n in extract_numbers(ev.text)
@@ -112,10 +121,15 @@ def _candidates(ev: Evidence) -> list[_Candidate]:
     ]
 
 
-def _supports(n: ParsedNumber, c: _Candidate, metrics: set[str], years: set[int]) -> bool:
+def _supports(
+    n: ParsedNumber, c: _Candidate, metrics: set[str], years: set[int], down: bool = False
+) -> bool:
     if c.units is not None and n.unit not in c.units:
         return False
-    if not _close(c.value, n.value, n.unit or "USD"):
+    # "decreased by 5.61%" states a negative calculated change by its size; the direction word
+    # itself is checked against the evidence separately (_direction_supported)
+    magnitude = down and c.calc and c.value < 0 < n.value
+    if not _close(-c.value if magnitude else c.value, n.value, n.unit or "USD"):
         return False
     f = c.fact
     if f is not None and f.metric is not None and metrics and f.metric not in metrics:
@@ -144,18 +158,21 @@ def _direction_supported(want: Direction, cited: list[Evidence]) -> bool:
     return False
 
 
-def _numeric_status(claim: Claim, cited: list[Evidence]) -> str:
-    numbers = claim_numbers(claim.text)
+def _numeric_status(
+    claim: Claim, cited: list[Evidence], names: frozenset[str] = frozenset()
+) -> str:
+    numbers = claim_numbers(claim.text, names)
     if not numbers:
         return "removed"
     metrics, years = metrics_named(claim.text), years_named(claim.text)
     sec = [c for e in cited if e.source_kind != "team_note" for c in _candidates(e)]
     note = [c for e in cited if e.source_kind == "team_note" for c in _candidates(e)]
 
-    def ok(n: ParsedNumber, pool: list[_Candidate]) -> bool:
-        return any(_supports(n, c, metrics, years) for c in pool)
-
     want = direction(claim.text)
+
+    def ok(n: ParsedNumber, pool: list[_Candidate]) -> bool:
+        return any(_supports(n, c, metrics, years, down=want == "down") for c in pool)
+
     if want is not None and not _direction_supported(want, cited):
         return "removed"
     if all(ok(n, sec) for n in numbers):
@@ -207,14 +224,33 @@ def support_scores(nli: NliModel, passage: str, claim: str) -> NliScores:
     return max(scores, key=lambda sc: sc.entailment)
 
 
-def _contradicted_masked(nli: NliModel, cited: list[Evidence], claim: str) -> bool:
+def _contradicted_masked(
+    nli: NliModel, cited: list[Evidence], claim: str, names: frozenset[str] = frozenset()
+) -> bool:
     """Numbers masked on both sides, so the model judges only the words around them ("rose to X"
-    against "declined to X"). A clear contradiction that nothing entails as strongly removes."""
-    chunks = [e for e in cited if isinstance(e.ref, ChunkRef)]
-    if not chunks:
-        return False
+    against "declined to X"). A clear contradiction that nothing entails as strongly removes.
+    Only windows that show one of the claim's figures are judged: the small NLI model reads
+    unrelated sentences of the same passage as contradictions (0.97-0.996 measured)."""
+    numbers = claim_numbers(claim, names)
+
+    def shows(window: str, scales: tuple[Decimal, ...]) -> bool:
+        return any(
+            _close(x.value * s, n.value, n.unit or "USD")
+            for x in extract_numbers(window)
+            for s in scales
+            for n in numbers
+        )
+
     hypothesis = mask_numbers(claim)
-    pairs = [(mask_numbers(e.text[a:b]), hypothesis) for e in chunks for a, b in _windows(e.text)]
+    pairs = [
+        (mask_numbers(e.text[a:b]), hypothesis)
+        for e in cited
+        if isinstance(e.ref, ChunkRef)
+        for a, b in _windows(e.text)
+        if shows(e.text[a:b], table_scales(e.text))
+    ]
+    if not pairs:
+        return False
     scores = nli.scores(pairs)
     worst = max(s.contradiction for s in scores)
     return worst > CONTRADICTION_MIN and worst > max(s.entailment for s in scores)
@@ -252,6 +288,7 @@ def verify_answer(
     nli: NliModel,
     threshold: float = 0.5,
     question: str | None = None,
+    names: frozenset[str] = frozenset(),
 ) -> VerifyResult:
     by_key = {_key(e.ref): e for e in evidence.values()}
     kept: list[Claim] = []
@@ -264,8 +301,8 @@ def verify_answer(
             removed.append(claim.text)
             continue
         if claim.kind == "numeric":
-            status = _numeric_status(claim, cited)
-            if status != "removed" and _contradicted_masked(nli, cited, claim.text):
+            status = _numeric_status(claim, cited, names)
+            if status != "removed" and _contradicted_masked(nli, cited, claim.text, names):
                 status = "removed"
         else:
             best = _best_window(nli, cited, claim.text)

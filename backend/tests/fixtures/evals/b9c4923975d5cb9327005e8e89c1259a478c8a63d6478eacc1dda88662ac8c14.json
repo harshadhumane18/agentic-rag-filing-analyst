@@ -1,0 +1,18 @@
+{
+ "content": "{\"key_points\": [false], \"faithful\": true, \"unsupported_claims\": [], \"rationale\": \"The candidate declined to answer, stating the context did not contain the relevant information. The expected key point that Walmart's eCommerce business is 'approaching profitability' was not stated. Since no factual claims were made, there are no unsupported claims, making the answer vacuously faithful.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 387,
+  "output_tokens": 249
+ },
+ "provider": "groq",
+ "model": "qwen/qwen3.8-27b",
+ "latency_ms": 1915,
+ "cached": false,
+ "rate_limit": [
+  997,
+  7080,
+  6.9
+ ]
+}

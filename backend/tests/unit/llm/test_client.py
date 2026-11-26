@@ -161,6 +161,22 @@ async def test_retry_after_within_max_wait_is_honoured(make_client: Any) -> None
 
 
 @respx.mock
+async def test_a_429_without_retry_after_waits_longer_each_time(make_client: Any) -> None:
+    client, _, _, sleeps = make_client(max_retry_wait_s=65)
+    respx.post(GROQ).mock(side_effect=[httpx.Response(429), ok()])
+    assert (await chat(client)).provider == "groq"
+    assert len(sleeps) == 1 and 1.0 <= sleeps[0] <= 2.0  # throttle_delay(0), not 0-0.5 s
+
+
+@respx.mock
+async def test_a_timeout_waits_like_a_429(make_client: Any) -> None:
+    client, _, _, sleeps = make_client(max_retry_wait_s=65)
+    respx.post(GROQ).mock(side_effect=[httpx.ReadTimeout("slow"), ok()])
+    assert (await chat(client)).provider == "groq"
+    assert len(sleeps) == 1 and 1.0 <= sleeps[0] <= 2.0
+
+
+@respx.mock
 async def test_bad_request_raises_without_fallback(make_client: Any) -> None:
     client, *_ = make_client()
     respx.post(GROQ).mock(return_value=httpx.Response(400, json={"error": "bad"}))

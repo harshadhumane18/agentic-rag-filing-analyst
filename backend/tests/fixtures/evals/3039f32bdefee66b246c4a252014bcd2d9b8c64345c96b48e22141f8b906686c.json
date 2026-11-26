@@ -1,0 +1,18 @@
+{
+ "content": "{\"key_points\": [true, true, true, true, true], \"faithful\": true, \"unsupported_claims\": [], \"rationale\": \"The candidate answer states all five key points: the $35.7 billion figure, higher cash from operating income, timing of certain payments, strategic inventory management, and payment of opioid legal charges. The single claim is nearly verbatim from the cited evidence, which explicitly lists all these factors as drivers of the increase in net cash provided by operating activities for fiscal 2024. No unsupported claims are present.\"}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 791,
+  "output_tokens": 533
+ },
+ "provider": "groq",
+ "model": "qwen/qwen3.8-27b",
+ "latency_ms": 1431,
+ "cached": false,
+ "rate_limit": [
+  997,
+  6913,
+  17.759
+ ]
+}

@@ -7,6 +7,52 @@ packaging.
 **How to use it:** one Claude session runs this plan **one task at a time**. After every task it
 stops, reports (template at the end), and waits for the owner to say `next`.
 
+> **Note (owner, 2026-11-24): time savers.** These apply from the next step on and override the
+> task text below where they differ. The bar (section 2) and the honesty rules don't change.
+> 1. **Fix measurement (Tasks 3, 5, 6):** measure each fix on dev with `--types` set to the types
+>    it targets, paired against the **same question ids** in the Task 2 baseline. Keep a fix if
+>    its target type improves; report the CI even when it is wide (small set). After Task 6, one
+>    full dev agent run (all types except team_note, plus the team-note run), compared with
+>    Task 2 by type; if a type dropped, find the fix that caused it and drop that fix. This
+>    replaces Task 5 step 4. Search-only changes are still measured on the free retrieval tier
+>    over all dev questions.
+> 2. **Task 4 re-chunk/re-embed (owner's go first):** `pg_dump` the chunks and embeddings tables
+>    and check that the restore command works; try the GPU for a few minutes, else run on CPU
+>    overnight in the background; report the time taken.
+> 3. **Before each commit:** `make lint`, the tests for the changed code, the unit tier, and the
+>    integration/security/contract tests for that area when the change touches the database,
+>    security or LLM-reply handling. The full `make test` (in parts if memory is tight) runs at
+>    the end of each task, before it is marked done, and again in Task 11.
+> 4. **During Task 8 grading waits:** draft Task 10 (README, changelog, licence; no demo) with a
+>    placeholder for every number, filled only from the final report files; prepare the Task 9
+>    hand-check sheet once the agent's test answers exist.
+> 5. **NVIDIA speed:** start at 20 requests/min; after 60 minutes with no 429 or timeout, raise to
+>    30/min; back to 20 at the first 429 or timeout. Record each change and note the rate beside
+>    every latency number.
+> 6. **Reranker (Task 5):** on only if hit@10 improves **and** it adds at most 1 s to the
+>    retrieval step's p95. Replaces "p95 stays within the latency bar", which can't be met while
+>    the answer model alone takes longer than 20 s.
+> 7. **Backup:** at the end of each task, `git bundle create ~/backups/filing-analyst-<date>.bundle
+>    --all` and `git bundle verify`. Never push.
+>
+> Unchanged: the test split runs once, on all 396 questions, with naive + hybrid + agent; paired
+> stats with CIs; team notes go only to Groq; commit only tested work the keep rule keeps; every
+> number comes from command output.
+
+> **Note (owner, 2026-11-25): final unattended window.** Overrides the text below where it differs.
+> Order: A finish Task 6 (verifier, question D, one full dev run + team notes, dev table, full tests,
+> backup) → B Task 7 (smoke gate re-recorded, golden v1, pin set; then the full `make test` with **no**
+> test excluded) → C Task 8 (**agent only**, test split, all 396: main + team-note run) → D Task 9
+> **skipped, "pending, owner"** → E Task 10 (README + eval CHANGELOG; no demo, **no LICENSE file**) →
+> F Task 11 **review only** → stop. Question D: GPU reranker in both the live API and the evals if they
+> fit in 6 GB together; CPU stays the default with the reranker off.
+> Never: push, remote, GitHub repo, merge into main, tag; change pins/models/providers/keys; local LLM;
+> edit golden v2; a second test run (an interrupted Task 8 resumes the same run id); tuning after Task 8
+> starts (docs, tests and lint only; answer-changing bugs go to "Known issues", unfixed).
+> Limits: same error 3 times → record and go to the next independent step; 2 honest tries per fix; no
+> new scored question for 90 min → stop the run, record the resume command; Groq daily limit → wait for
+> the reset; Task 8 not fully scored 72 h after its start → stop. Bundles after A, C, E and F.
+
 ---
 
 ## 1. Ground rules (apply to every task)
@@ -141,13 +187,13 @@ Measured on golden **v2, test split**, with the pin set. v1 numbers are not comp
 | Lookup correct | 0.50 | 0.80 | 0.90 |
 | Calculation correct | 0.11 | 0.55 | 0.70 |
 | Comparison correct | 0.12 | 0.50 | 0.65 |
-| Narrative correct | 0.15 | 0.50 (beats hybrid) | 0.60 |
+| Narrative correct (owner, 2026-11-24: "beats hybrid" dropped; dev hybrid was 0.38 on n=8, too small to compare) | 0.15 | 0.50 | 0.60 |
 | Citation precision | 0.38 | 0.70 | 0.80 |
 | hit@10 | 0.24 | 0.45 | 0.55 |
 | Abstention recall | 0.93 | 0.90 | 0.95 |
 | Abstention precision | 0.28 | 0.60 | 0.75 |
 | Latency p95 | 90 s | ≤ 20 s | ≤ 12 s |
-| Agent vs hybrid (paired) | — | CI above 0 overall | CI above 0 on every type |
+| Agent vs hybrid (paired), **measured on dev, pre-tuning** (owner, 2026-11-24) | — | CI above 0 overall | CI above 0 on every type |
 
 A missed bar is reported with its reason. It is not a reason to re-run the test split.
 
@@ -243,6 +289,19 @@ formulas), and 10% gave inputs without the computed value.
 **Stop.**
 
 ### Task 5: Fix B2 — re-test the switched-off stages
+> **Note (2026-11-24): deferred by the owner; not run in the freeze.** Earlier measurements
+> (ADR-0008, golden v1, CPU): keyword search +0pp hit@10 (0.29 → 0.29, +298 ms); rerank MiniLM +2pp
+> (+882 ms); **rerank bge-reranker-base +9pp** (0.29 [0.22, 0.38] → 0.38 [0.30, 0.48]) at p95 6.8 s on
+> CPU, left off for latency, with "on the GPU worker it's likely affordable". So the reranker was
+> not shown to be useless; the owner's message gave "both didn't help" as the reason, which ADR-0008
+> doesn't say. Open question for the owner in `freeze-progress.md`.
+> **Update (owner, 2026-11-24): one timeboxed reranker try** (max ~2 h), after the re-chunk is decided:
+> bge-reranker-base on the GPU, retrieval tier, all dev. KEEP only if hit@10 improves **and** it adds
+> at most 1 s to the retrieval step's p95. Also measure CPU top-15 and record it (what a no-GPU
+> deployment would get). If it doesn't qualify: deferred, with the real numbers. BM25 stays deferred.
+> **Result (2026-11-25): kept, GPU only.** hit@10 0.19 → 0.23 (+0.03 [−0.03, +0.10], not distinguishable from
+> 0), p95 +624 ms. CPU top 15: 0.23 at +3.2 s, off. See ADR-0008's addendum.
+
 1. Real BM25 keyword search (in-process `bm25s` over the prefiltered candidates) in place of
    `ts_rank_cd`, then retune RRF `fusion_k` (M13.4).
 2. Reranker `BAAI/bge-reranker-base`: try the laptop GPU (onnxruntime-gpu), and on CPU top 15
@@ -273,6 +332,14 @@ Prompts changed, so the recorded fixtures and baseline are stale.
 **Stop.**
 
 ### Task 8: The final run (test split, once)
+> **Note (owner, 2026-11-24): agent only on test.** Replaces step 2 and the "naive + hybrid + agent"
+> line in the 2026-11-24 time-savers note. Run the **agent only** on the test split (all 396: the main
+> run plus the team-note run). No naive or hybrid answer runs on test. Agent vs hybrid is reported
+> from the Task 2 dev runs (`f5badb84` vs `a741a10a`, before any tuning of the agent), labelled
+> "dev, pre-tuning". Naive vs hybrid *search* may be shown with the free retrieval tier on test.
+> Recorded with it: the dev result was already known (+0.52 [+0.42, +0.62]) when this row moved to
+> dev, so the row is a report, not a test.
+
 1. Confirm the bar in section 2 is unchanged. Record the commit sha being measured.
 2. Run naive, hybrid and agent on `--golden v2 --split test` with the pin set and
    `--exclude-types team_note`, plus the labelled team-note run for each (section 1). Resume on

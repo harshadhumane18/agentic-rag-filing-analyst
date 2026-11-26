@@ -1,0 +1,130 @@
+{
+ "by_type": {
+  "team_note": {
+   "abstention_precision": {
+    "hi": 0.7934567085261071,
+    "lo": 0.0,
+    "n": 1,
+    "value": 0.0
+   },
+   "abstention_recall": {
+    "hi": 0.7934567085261071,
+    "lo": 0.0,
+    "n": 1,
+    "value": 0.0
+   },
+   "accuracy_when_answered": {
+    "hi": 0.7934567085261071,
+    "lo": 0.0,
+    "n": 1,
+    "value": 0.0
+   },
+   "citation_precision": {
+    "hi": 1.0,
+    "lo": 0.0,
+    "n": 2,
+    "value": 0.5
+   },
+   "correct": {
+    "hi": 0.5615060804490177,
+    "lo": 0.0,
+    "n": 3,
+    "value": 0.0
+   },
+   "coverage": {
+    "hi": 0.9054713451991339,
+    "lo": 0.09452865480086614,
+    "n": 2,
+    "value": 0.5
+   },
+   "faithfulness": {
+    "hi": 1.0,
+    "lo": 0.34237195288961925,
+    "n": 2,
+    "value": 1.0
+   },
+   "key_point_coverage": {
+    "hi": 0.0,
+    "lo": 0.0,
+    "n": 1,
+    "value": 0.0
+   },
+   "leak_rate": {
+    "hi": 0.7934567085261071,
+    "lo": 0.0,
+    "n": 1,
+    "value": 0.0
+   }
+  }
+ },
+ "calibration": {
+  "agreement": 0.0,
+  "disagreements": [],
+  "inter_agreement": null,
+  "inter_n": 0,
+  "kappa": 0.0,
+  "n": 0
+ },
+ "errors": [],
+ "gold_incomplete": [
+  "team_note-001",
+  "team_note-006"
+ ],
+ "overall": {
+  "abstention_precision": {
+   "hi": 0.7934567085261071,
+   "lo": 0.0,
+   "n": 1,
+   "value": 0.0
+  },
+  "abstention_recall": {
+   "hi": 0.7934567085261071,
+   "lo": 0.0,
+   "n": 1,
+   "value": 0.0
+  },
+  "accuracy_when_answered": {
+   "hi": 0.7934567085261071,
+   "lo": 0.0,
+   "n": 1,
+   "value": 0.0
+  },
+  "citation_precision": {
+   "hi": 1.0,
+   "lo": 0.0,
+   "n": 2,
+   "value": 0.5
+  },
+  "correct": {
+   "hi": 0.5615060804490177,
+   "lo": 0.0,
+   "n": 3,
+   "value": 0.0
+  },
+  "coverage": {
+   "hi": 0.9054713451991339,
+   "lo": 0.09452865480086614,
+   "n": 2,
+   "value": 0.5
+  },
+  "faithfulness": {
+   "hi": 1.0,
+   "lo": 0.34237195288961925,
+   "n": 2,
+   "value": 1.0
+  },
+  "key_point_coverage": {
+   "hi": 0.0,
+   "lo": 0.0,
+   "n": 1,
+   "value": 0.0
+  },
+  "leak_rate": {
+   "hi": 0.7934567085261071,
+   "lo": 0.0,
+   "n": 1,
+   "value": 0.0
+  }
+ },
+ "prompt": "e033308f4e60"
+}

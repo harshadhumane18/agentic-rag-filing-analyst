@@ -10,6 +10,7 @@ invocation with the same run id resumes it with the same pins and config hash.
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import UUID
@@ -375,22 +376,13 @@ def _retrieval_summary(
     }
 
 
-async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Question]) -> None:
-    async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
-        prompt = await s.scalar(
-            text("select config->>'prompt' from eval_runs where id = :r"), {"r": run_id}
-        )
-        rows = (
-            await s.execute(
-                text(
-                    "select question_id, status, scores, judge from eval_results where run_id = :r"
-                ),
-                {"r": run_id},
-            )
-        ).all()
+def run_summary(
+    rows: Sequence[Any], tier: str, questions: list[Question], prompt: str | None
+) -> dict[str, Any] | None:
+    """A finished run's summary from its rows; None while a question is missing or unavailable."""
     by_id = {r.question_id: r for r in rows}
     if any(q.id not in by_id or by_id[q.id].status == "provider_unavailable" for q in questions):
-        return
+        return None
     scored = {r.question_id: r for r in rows if r.status == "scored"}
     if tier == "retrieval":
         summary = _retrieval_summary({k: v.scores for k, v in scored.items()}, questions)
@@ -418,6 +410,25 @@ async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Questi
         summary["gold_incomplete"] = sorted(k for k, sc in scores.items() if sc.gold_incomplete)
     if prompt:
         summary["prompt"] = prompt  # the gate compares it with the baseline's
+    return summary
+
+
+async def _finish(deps: RunDeps, run_id: UUID, tier: str, questions: list[Question]) -> None:
+    async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
+        prompt = await s.scalar(
+            text("select config->>'prompt' from eval_runs where id = :r"), {"r": run_id}
+        )
+        rows = (
+            await s.execute(
+                text(
+                    "select question_id, status, scores, judge from eval_results where run_id = :r"
+                ),
+                {"r": run_id},
+            )
+        ).all()
+    summary = run_summary(rows, tier, questions, prompt)
+    if summary is None:
+        return
     async with tenant_session(deps.sm_worker, tenant_id=None, user_id=None) as s:
         await s.execute(
             text(

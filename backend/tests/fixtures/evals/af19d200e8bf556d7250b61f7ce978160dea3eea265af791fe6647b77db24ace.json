@@ -1,0 +1,14 @@
+{
+ "content": "{\"claims\": [{\"text\": \"Apple Inc.'s diluted earnings per share for fiscal 2024 was $6.08.\", \"kind\": \"numeric\", \"citations\": [6]}], \"final_claim\": 0, \"leader\": null, \"abstain\": false, \"abstain_reason\": null}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2934,
+  "output_tokens": 296
+ },
+ "provider": "nvidia",
+ "model": "nvidia/nemotron-3-ultra-550b-a55b",
+ "latency_ms": 8956,
+ "cached": false,
+ "rate_limit": null
+}

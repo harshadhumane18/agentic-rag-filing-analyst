@@ -34,7 +34,12 @@ from filing_analyst.llm.errors import (
     ProviderError,
 )
 from filing_analyst.llm.provider import OpenAICompatProvider
-from filing_analyst.llm.resilience import CircuitBreaker, TokenBucket, backoff_delay
+from filing_analyst.llm.resilience import (
+    CircuitBreaker,
+    TokenBucket,
+    backoff_delay,
+    throttle_delay,
+)
 from filing_analyst.llm.routing import resolve_routes
 from filing_analyst.llm.switches import ProviderSwitches
 from filing_analyst.llm.types import ChatRequest, ChatResponse, DataClass
@@ -45,6 +50,8 @@ log = logging.getLogger(__name__)
 
 # Only these say the model is down; a 429, a malformed reply or a cancelled call do not (M11).
 OUTAGES = frozenset({ErrorKind.SERVER, ErrorKind.TIMEOUT, ErrorKind.CONNECTION})
+# waited out with growing waits (throttle_delay) when the provider sends no Retry-After
+THROTTLES = frozenset({ErrorKind.RATE_LIMITED, ErrorKind.TIMEOUT})
 _STICKY_MAX = 4096  # runs remembered for model stickiness
 MAX_QUOTA_WAIT_S = 120.0  # past this, a model's own quota sends the call to the next route
 
@@ -280,11 +287,12 @@ class LlmClient:
                     raise error
                 if error.kind not in RETRYABLE or attempt == max_attempts - 1:
                     break
-                wait = (
-                    error.retry_after_s
-                    if error.retry_after_s is not None
-                    else backoff_delay(attempt)
-                )
+                if error.retry_after_s is not None:
+                    wait = error.retry_after_s
+                elif error.kind in THROTTLES:
+                    wait = throttle_delay(attempt)
+                else:
+                    wait = backoff_delay(attempt)
                 if wait > self._max_wait:
                     break
                 await self._sleep(wait)

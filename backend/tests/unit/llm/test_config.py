@@ -56,6 +56,15 @@ def test_shipped_config_is_valid() -> None:
     assert shipped.providers["nvidia"].allows_private is False
 
 
+def test_nvidia_retries_a_throttle_for_about_a_minute() -> None:
+    # NVIDIA's free tier throttles in bursts and sends no Retry-After (freeze Task 2, 2026-11-22)
+    from filing_analyst.llm.resilience import throttle_delay
+
+    shipped = load_llm_config(Path(__file__).resolve().parents[3] / "config" / "llm.yaml")
+    waits = shipped.providers["nvidia"].max_attempts - 1
+    assert sum(throttle_delay(a, rand=lambda: 0.0) for a in range(waits)) >= 30
+
+
 def test_config_rejects_zero_max_attempts(tmp_path: Path) -> None:  # review I1
     p = tmp_path / "bad.yaml"
     p.write_text(
@@ -63,3 +72,32 @@ def test_config_rejects_zero_max_attempts(tmp_path: Path) -> None:  # review I1
     )
     with pytest.raises(ValueError):
         load_llm_config(p)
+
+
+CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
+
+
+def test_the_qwen_judge_is_paced_at_groqs_published_limit() -> None:
+    # Groq response header x-ratelimit-limit-tokens: 8000 for qwen/qwen3.8-27b (2026-11-22)
+    shipped = load_llm_config(CONFIG_DIR / "llm.yaml")
+    assert shipped.limits["groq/qwen/qwen3.8-27b"].tokens_per_min == 8000
+
+
+def test_the_eval_config_changes_speed_only() -> None:
+    # llm.eval.yaml (freeze eval runs) may only pace calls and retry longer: the same providers,
+    # endpoints, privacy rules, model routes and prices, so a run's answers don't depend on it
+    main = load_llm_config(CONFIG_DIR / "llm.yaml").model_dump()
+    ev = load_llm_config(CONFIG_DIR / "llm.eval.yaml").model_dump()
+    for cfg in (main, ev):
+        cfg.pop("limits")
+        for p in cfg["providers"].values():
+            p.pop("max_attempts")
+    assert ev == main
+
+
+def test_the_eval_config_holds_nvidia_to_the_owners_rate() -> None:
+    ev = load_llm_config(CONFIG_DIR / "llm.eval.yaml")
+    assert ev.limits["nvidia/nvidia/nemotron-3-ultra-550b-a55b"].requests_per_min == 20
+    assert ev.limits["groq/qwen/qwen3.8-27b"].tokens_per_min == 8000
+    # Groq 429s the judge in bursts even under 8K tokens/min (hybrid dev run a741a10a, 2026-11-24)
+    assert ev.providers["groq"].max_attempts >= 6

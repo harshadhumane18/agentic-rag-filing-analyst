@@ -49,7 +49,12 @@ def build_agent_deps(
     rcfg = load_retrieval_config(settings.retrieval_config_path)
     models = settings.data_dir / "models"
     reranker: Reranker = (
-        CrossEncoderReranker(rcfg.rerank_model, models, settings.embedding_threads)
+        CrossEncoderReranker(
+            rcfg.rerank_model,
+            models,
+            settings.embedding_threads,
+            device=settings.embedding_device,
+        )
         if rcfg.rerank
         else IdentityReranker()
     )

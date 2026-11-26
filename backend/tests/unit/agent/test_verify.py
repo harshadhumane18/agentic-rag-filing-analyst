@@ -217,3 +217,183 @@ def test_render_answer_sources_survive_narrowed_span() -> None:
     assert res.answer.claims[0].citations[0] != src.ref  # narrowed
     md = render_answer(res.answer, [src]).answer_markdown
     assert "[1] SEC filing passage" in md
+
+
+def decline_calc() -> tuple[CalcRef, Evidence]:
+    # Cisco revenue FY2023 -> FY2024 (calculation-010): the sandbox returns a negative change
+    calc = CalcRef(
+        expr="(E2 - E1) / E1 * 100",
+        inputs={"E1": "E1", "E2": "E2"},
+        result=Decimal("-5.605459840696164777711498649"),
+    )
+    return calc, Evidence(
+        id="E3", ref=calc, text="(E2 - E1) / E1 * 100 = -5.6054", source_kind="calc"
+    )
+
+
+def test_a_decline_written_as_a_magnitude_matches_a_negative_calculation() -> None:
+    calc, ev = decline_calc()
+    for text in (
+        "Cisco's total revenue decreased by approximately 5.61% from fiscal 2023 to fiscal 2024.",
+        "Walmart's net income shrank by approximately 5.61% in FY2023 compared to FY2022.",
+    ):
+        claim = Claim(text=text, kind="numeric", citations=[calc])
+        assert run(answer(claim), [ev]).answer.claims[0].verified, text
+
+
+def test_a_decline_written_with_a_minus_sign_matches_a_negative_calculation() -> None:
+    calc, ev = decline_calc()
+    for text in (
+        "Cisco's total revenue changed by -5.61% (a decrease) from fiscal 2023 to fiscal 2024.",
+        "Cisco's total revenue changed by -5.605459840696164777711498649% from fiscal 2023 to "
+        "fiscal 2024.",
+    ):
+        claim = Claim(text=text, kind="numeric", citations=[calc])
+        assert run(answer(claim), [ev]).answer.claims[0].verified, text
+
+
+def test_the_wrong_direction_or_sign_is_still_removed() -> None:
+    calc, ev = decline_calc()
+    grew = Claim(
+        text="Cisco's total revenue grew 5.61% in fiscal 2024.", kind="numeric", citations=[calc]
+    )
+    assert run(answer(grew), [ev]).answer.abstained
+    up = CalcRef(
+        expr="(E2 - E1) / E1 * 100", inputs={"E1": "E1", "E2": "E2"}, result=Decimal("5.61")
+    )
+    up_ev = Evidence(id="E3", ref=up, text="(E2 - E1) / E1 * 100 = 5.61", source_kind="calc")
+    fell = Claim(text="Cisco's total revenue decreased by 5.61%.", kind="numeric", citations=[up])
+    assert run(answer(fell), [up_ev]).answer.abstained
+
+
+# --- Task 6: correct answers the verifier removed (dev failures of run f5badb84) ---
+
+
+class ContradictingNli:
+    """Every passage reads as a contradiction once its numbers are masked."""
+
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        return [NliScores(0.05, 0.9) for _ in pairs]
+
+
+def check(claim: Claim, evidence: list[Evidence], names: frozenset[str] = frozenset()) -> bool:
+    res = verify_answer(
+        answer(claim), {e.id: e for e in evidence}, ContradictingNli(), names=names
+    ).answer
+    return bool(res.claims) and res.claims[0].verified
+
+
+def eps_fact() -> Evidence:
+    ref = FactRefModel(
+        fact_id=UUID(int=2),
+        concept="EarningsPerShareDiluted",
+        company_cik="0001163165",
+        period_end=date(2023, 12, 31),
+        value=Decimal("9.06"),
+        unit="USD/shares",
+        filing_accession="a",
+        metric="eps_diluted",
+        fiscal_year=2023,
+    )
+    return Evidence(id="E1", ref=ref, text="COP eps_diluted 9.06", source_kind="fact")
+
+
+def test_a_passage_without_the_figure_cannot_contradict_a_fact() -> None:
+    # 6 dev lookups: the XBRL fact matched, an extra cited passage "contradicted" it
+    f, p = eps_fact(), chunk("Dividends declared per share fell in 2023.")
+    text = "ConocoPhillips reported diluted earnings per share of $9.06 for fiscal year 2023."
+    assert check(Claim(text=text, kind="numeric", citations=[f.ref, p.ref]), [f, p])
+
+
+def test_a_passage_with_the_figure_is_still_checked_even_beside_a_fact() -> None:
+    f, p = eps_fact(), chunk("Diluted earnings per share were $9.06 and $9.50.")
+    for text in (
+        "ConocoPhillips reported diluted earnings per share of $9.06 for fiscal year 2023.",
+        "Diluted earnings per share rose to $9.06 in fiscal year 2023.",
+    ):
+        assert not check(Claim(text=text, kind="numeric", citations=[f.ref, p.ref]), [f, p]), text
+    wrong = "ConocoPhillips reported diluted earnings per share of $9.06 for fiscal year 2022."
+    assert not check(Claim(text=wrong, kind="numeric", citations=[f.ref]), [f])
+
+
+def test_digits_in_a_known_company_name_are_not_figures() -> None:
+    calc = CalcRef(
+        expr="(E1 - E2) / E2 * 100", inputs={"E1": "E1", "E2": "E2"}, result=Decimal("-36.366")
+    )
+    ev = Evidence(id="E3", ref=calc, text="= -36.366", source_kind="calc")
+    c = Claim(
+        text="Phillips 66's net income decreased by 36.37% in FY2023 compared to FY2022.",
+        kind="numeric",
+        citations=[calc],
+    )
+    assert check(c, [ev], names=frozenset({"Phillips 66"}))
+    assert not check(c, [ev])  # an unknown name isn't guessed
+    other = Claim(
+        text="Net income decreased by 36.37% on 66 stores in FY2023.",
+        kind="numeric",
+        citations=[calc],
+    )
+    assert not check(other, [ev], names=frozenset({"Phillips 66"}))
+
+
+def test_a_ratio_calculation_supports_the_same_figure_in_percent() -> None:
+    # calculation-130: sqrt(E2/E1) - 1 = -0.10032 is -10.03%
+    def run_calc(expr: str, result: str, text: str) -> bool:
+        ref = CalcRef(expr=expr, inputs={"E1": "E1", "E2": "E2"}, result=Decimal(result))
+        ev = Evidence(id="E3", ref=ref, text=result, source_kind="calc")
+        return check(Claim(text=text, kind="numeric", citations=[ref]), [ev])
+
+    assert run_calc("sqrt(E2/E1) - 1", "-0.10032", "The CAGR from FY2022 to FY2024 was -10.03%.")
+    assert run_calc("E1 / E2", "0.2482", "The operating margin was 24.82%.")
+    # already in percent: 0.2482 is 0.25%, never 24.82%
+    assert not run_calc("E1 / E2 * 100", "0.2482", "The operating margin was 24.82%.")
+    assert not run_calc("E1 - E2", "0.2482", "The gap was 24.82%.")  # no division: not a ratio
+    assert not run_calc("E1 / E2", "0.2482", "The figure was $24.82.")  # percent only
+
+
+class SentenceNli:
+    """Contradiction when the premise window holds the marker; neutral otherwise."""
+
+    def __init__(self, marker: str) -> None:
+        self.marker = marker
+
+    def scores(self, pairs: list[tuple[str, str]]) -> list[NliScores]:
+        return [NliScores(0.01, 0.95 if self.marker in p else 0.02) for p, _ in pairs]
+
+
+PASSAGE = (
+    "We developed principles on hiring. They guide every team. We have many offices. "
+    "During 2022, we invested approximately $200 million in employee learning. "
+    "It covered training. Our branches moved. Parking was reduced."
+)
+
+
+def test_only_the_sentences_with_the_figure_can_contradict_it() -> None:
+    # narrative-016: a 0.987 contradiction from an unrelated sentence removed a verbatim figure
+    p = chunk(PASSAGE)
+    c = Claim(
+        text="The bank invested approximately $200 million in employee learning during 2022.",
+        kind="numeric",
+        citations=[p.ref],
+    )
+    ev = {p.id: p}
+    kept = verify_answer(answer(c), ev, SentenceNli("hiring")).answer
+    assert kept.claims and kept.claims[0].verified
+    assert verify_answer(answer(c), ev, SentenceNli("employee learning")).answer.abstained
+
+
+def test_a_table_figure_is_found_at_the_tables_scale() -> None:
+    t = chunk("(scale: millions; USD)\n| Net sales | 391,035 |\n| Other | 12 |\n| Parking | 7 |")
+    c = Claim(text="Net sales were $391,035 million.", kind="numeric", citations=[t.ref])
+    assert verify_answer(answer(c), {t.id: t}, SentenceNli("Net sales")).answer.abstained
+    kept = verify_answer(answer(c), {t.id: t}, SentenceNli("Parking")).answer
+    assert kept.claims and kept.claims[0].verified
+
+
+def test_the_length_of_a_reporting_period_is_not_a_figure() -> None:
+    # lookup-082: "(13 weeks ended …)" made every sentence with a 13 a possible contradiction
+    from filing_analyst.agent.verify import claim_numbers
+
+    text = "Net income for Q2 FY2024 (13 weeks ended August 2, 2024) was $374.2 million."
+    assert [n.value for n in claim_numbers(text)] == [Decimal("374200000.0")]
+    assert Decimal(13) in [n.value for n in claim_numbers("It opened 13 stores over 13 weeks.")]

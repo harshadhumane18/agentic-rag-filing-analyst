@@ -72,7 +72,7 @@ eval-retrieval: ## Retrieval-only eval (no LLM)
 	docker compose run --rm worker python -m filing_analyst.scripts.evals run --tier retrieval
 
 eval-record-smoke: ## Record smoke-gate LLM fixtures + baseline (real providers, keys from .env)
-	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) SMOKE_PINS=$(SMOKE_PINS) uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
+	set -a; source $(ENV_FILE); set +a; cd $(BACKEND) && FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) SMOKE_PINS="$(SMOKE_PINS)" SMOKE_TEAM_PINS="$(SMOKE_TEAM_PINS)" uv run pytest -s --record tests/integration/test_smoke_gate.py::test_smoke_gate
 
 eval-smoke: ## Smoke eval (20 questions)
 	docker compose run --rm -e FA_LLM_MAX_RETRY_WAIT_S=$(BATCH_RETRY_WAIT_S) worker python -m filing_analyst.scripts.evals run --tier smoke

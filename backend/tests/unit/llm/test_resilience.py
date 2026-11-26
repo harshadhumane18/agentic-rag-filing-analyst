@@ -1,4 +1,4 @@
-from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay
+from filing_analyst.llm.resilience import CircuitBreaker, backoff_delay, throttle_delay
 
 
 class Clock:
@@ -63,3 +63,18 @@ def test_throttled_releases_half_open_trial_without_counting() -> None:
     assert b.allow() and not b.allow()  # one half-open trial at a time
     b.record_throttled()
     assert b.state == "half_open" and b.allow()  # trial released, breaker not re-opened
+
+
+def test_throttle_waits_grow_with_jitter_and_are_capped() -> None:
+    # after a 429 or a timeout with no Retry-After (NVIDIA sends none): 1-2 s, 2-4 s, 4-8 s, ...
+    assert (throttle_delay(0, rand=lambda: 0.0), throttle_delay(0, rand=lambda: 1.0)) == (1.0, 2.0)
+    assert (throttle_delay(1, rand=lambda: 0.0), throttle_delay(1, rand=lambda: 1.0)) == (2.0, 4.0)
+    assert throttle_delay(3, rand=lambda: 1.0) == 16.0
+    assert (throttle_delay(10, rand=lambda: 0.0), throttle_delay(10, rand=lambda: 1.0)) == (
+        15.0,
+        30.0,
+    )
+    # below the cap, every wait is at least as long as the longest one before it could have been
+    lows = [throttle_delay(a, rand=lambda: 0.0) for a in range(6)]
+    highs = [throttle_delay(a, rand=lambda: 1.0) for a in range(6)]
+    assert all(lows[a + 1] >= highs[a] for a in range(3))  # 1-2, 2-4, 4-8, 8-16 s

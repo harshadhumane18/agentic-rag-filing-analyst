@@ -17,7 +17,9 @@ def test_identity_preserves_order() -> None:
 class FakeEncoder:
     calls: list[tuple[str, list[str]]] = []
 
-    def __init__(self, model_name: str, cache_dir: str, threads: int | None) -> None:
+    def __init__(
+        self, model_name: str, cache_dir: str, threads: int | None, cuda: bool = False
+    ) -> None:
         self.args = (model_name, cache_dir, threads)
 
     def rerank(self, query: str, documents: Iterable[str], **_: Any) -> Iterable[float]:
@@ -35,3 +37,26 @@ def test_cross_encoder_scores_and_skips_empty(
     assert r.rerank("q", docs) == [2.0, 1.0, 3.0]
     assert r.rerank("q", []) == []
     assert FakeEncoder.calls == [("q", ["aa", "a", "aaa"])]
+
+
+@pytest.mark.parametrize(("device", "cuda"), [("cpu", False), ("cuda", True)])
+def test_the_reranker_runs_on_the_device_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, device: str, cuda: bool
+) -> None:
+    from filing_analyst.retrieval import rerank
+
+    seen: dict[str, object] = {}
+
+    class Fake:
+        def __init__(self, **kw: object) -> None:
+            seen.update(kw)
+
+    monkeypatch.setattr(rerank, "TextCrossEncoder", Fake)
+    monkeypatch.setattr(rerank, "_preload_cuda", lambda: None)
+    monkeypatch.setattr(rerank, "_session_providers", lambda m: ["CUDAExecutionProvider"])
+    rerank.CrossEncoderReranker("m", tmp_path, device=device)
+    assert seen["cuda"] is cuda
+    if cuda:  # a silent fall back to the CPU would ruin the latency: refuse
+        monkeypatch.setattr(rerank, "_session_providers", lambda m: ["CPUExecutionProvider"])
+        with pytest.raises(ValueError, match="CUDA"):
+            rerank.CrossEncoderReranker("m", tmp_path, device=device)

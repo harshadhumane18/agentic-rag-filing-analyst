@@ -1,0 +1,18 @@
+{
+ "content": "{\n  \"claims\": [\n    {\n      \"text\": \"Services gross margin for Apple in FY2024 was $71,050 million.\",\n      \"kind\": \"numeric\",\n      \"citations\": [2]\n    },\n    {\n      \"text\": \"Services gross margin percentage for Apple in FY2024 was 73.9%.\",\n      \"kind\": \"numeric\",\n      \"citations\": [4]\n    }\n  ],\n  \"final_claim\": 0,\n  \"leader\": null,\n  \"abstain\": false,\n  \"abstain_reason\": null\n}",
+ "tool_calls": [],
+ "finish_reason": "stop",
+ "usage": {
+  "input_tokens": 2160,
+  "output_tokens": 176
+ },
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "latency_ms": 976,
+ "cached": false,
+ "rate_limit": [
+  999,
+  5619,
+  17.857
+ ]
+}

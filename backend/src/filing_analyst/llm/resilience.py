@@ -14,6 +14,18 @@ def backoff_delay(
     return rand() * min(cap, base * 2.0**attempt)
 
 
+def throttle_delay(
+    attempt: int, *, base: float = 2.0, cap: float = 30.0, rand: Callable[[], float] = random.random
+) -> float:
+    """The wait after a 429 or a timeout with no Retry-After: "equal jitter", uniform in
+    [d/2, d] with d = min(cap, base * 2**attempt), so below the cap each wait is at least as long
+    as the longest one before it could have been (1-2 s, 2-4 s, 4-8 s, 8-16 s, then 15-30 s).
+    Free tiers that throttle in bursts and send no Retry-After (NVIDIA) need seconds, not the
+    0-0.5 s of backoff_delay."""
+    d = min(cap, base * 2.0**attempt)
+    return d / 2 + rand() * d / 2
+
+
 class CircuitBreaker:
     def __init__(
         self,
