@@ -2,6 +2,31 @@
 
 Every published number, what it moved to, and why. Grader changes and system changes are listed separately, so a reader can tell "measured differently" from "works differently".
 
+## 2026-11-26: freeze, golden v2 test split
+
+The first run on the held-out test split of golden v2 (543 questions: dev 147, test 396, split by a hash of the id).
+Not comparable with the v1 numbers below: new question set, new answer model, new grader rules.
+Full table against the bar: [2026-11-26-test-final.md](2026-11-26-test-final.md).
+
+- **Runs:** agent `137443fa` (388 questions, 386 scored, 2 run errors counted as incorrect) and team notes `43d1c43c`
+  (8 questions). Answer model `nvidia/nemotron-3-ultra-550b-a55b` (team notes: `groq/openai/gpt-oss-120b`, since
+  NVIDIA may not see private data); judges `groq/qwen/qwen3.8-27b` and `groq/openai/gpt-oss-120b`.
+- **Results:** correct 0.81 [0.76, 0.84] (n=388), accuracy when answered 0.99 [0.97, 1.00] (n=280), faithfulness
+  0.99 [0.95, 1.00] (n=119), lookup 0.61 [0.52, 0.70] (n=101), narrative 0.21 [0.09, 0.43] (n=19), hit@10 0.10
+  [0.07, 0.14] (n=308), latency p95 90.0 s (n=350). Must-hit bars met: 9 of 15.
+
+**Grader changes (measured differently), all chosen on dev before the test run:**
+- The judge gets `max_tokens=2000` (`9a2eb9a`), so long reasoning replies are no longer cut off.
+- A change's sign is read from its words or a minus sign: "decreased by 5.61%" grades as −5.61 (`8d2ece4`).
+- "per share" before a figure marks it as per share (`6fd0315`); stored dev answers re-scored with `scripts.evals rescore`.
+
+**System changes (works differently):**
+- Verified decreases are kept as signed changes (`472b815`, Task 3); verifier: figure-only windows, company-name digits,
+  "N weeks ended", ratios as percent (`2c218cf`).
+- Cross-encoder reranker on the GPU only (`62da289`); CPU default stays off.
+- Growing retry waits and per-model pacing for the free endpoints (`1017cde`, `6808faa`, `4b8794f`).
+- Smoke gate re-recorded with the new pins, in two parts (main, team notes); floors reset by the file's own rule (`2f96fb7`).
+
 ## 2026-11-02: M11 context management (tokens per question)
 
 M11 Task 4 stubs old tool rounds in the prompt, reuses ids for repeated evidence and caps the

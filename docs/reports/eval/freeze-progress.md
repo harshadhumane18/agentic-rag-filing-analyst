@@ -916,3 +916,33 @@ agent 77 (1); llm 2; retrieval 14 (1); top-level 172 (2, incl. the smoke gate). 
 - Main cause of the misses: 53 of 75 failures are `time_budget_exhausted` abstentions (lookup 27, calculation 16, narrative 6, comparison 4).
 - Every table value was grep-checked against `2026-11-26-test-agent.md` (13 of 13 found).
 - `docs/reports/cost-latency.md`: new "Freeze test run" section (split: model p95 81.5 s, retries p95 0.4 s, own p95 15.0 s; NVIDIA call p50 4.7 s / p95 18.6 s).
+
+## 2026-11-26 06:49 IST — Step 4: README
+
+- README rebuilt from the draft: summary, Key results (test values meeting Must hit, each with n and CI), how it was evaluated,
+  architecture (existing diagram, unchanged), engineering highlights, quickstart, development, reports and ADRs.
+  Left out: Limitations (moved to `docs/limitations.md`, links adjusted), old 7B results, demo script link, licence.
+- Fixed while checking: "Input checks run before any model call" → "LLM call" (the guard uses a local classifier); "~40× faster" removed
+  (no source found); `make ci` comment said builds and a secret scan, but `make ci` = lint + test → corrected; "Other teams never see them" → "visible only
+  to your team (row-level security)".
+- Claims checked in code: hash split (`assign_split`), calc sandbox (`read_only`, `cap_drop: [ALL]`, internal network), circuit breaker and kill switch
+  (`llm/resilience.py`, `llm/switches.py`), job leases (ADR-0004, `jobs/queue.py`), NOBYPASSRLS roles (migrations 0001, 0005), CI jobs (`ci.yml`),
+  leak probes ask another team's note question (`gen_templates.py`).
+- All 27 README links to `docs/` exist; every `make` target named exists in the Makefile. Banned-word scan: none found.
+
+### Number-to-source table (each re-read with grep against its file: all found once)
+
+| README number | Source file | Run id |
+|---|---|---|
+| Correct overall 0.81 [0.76, 0.84], n=388 | `2026-11-26-test-agent.md` | 137443fa |
+| Accuracy when answered 0.99 [0.97, 1.00], n=280 | `2026-11-26-test-agent.md` | 137443fa |
+| Faithfulness 0.99 [0.95, 1.00], n=119 | `2026-11-26-test-agent.md` | 137443fa |
+| Numeric accuracy 0.82 [0.77, 0.86], n=333 | `2026-11-26-test-agent.md` | 137443fa |
+| Calculation correct 0.86 [0.78, 0.91], n=114 | `2026-11-26-test-agent.md` (by type) | 137443fa |
+| Comparison correct 0.96 [0.90, 0.98], n=118 | `2026-11-26-test-agent.md` (by type) | 137443fa |
+| Abstention recall 1.00 [0.90, 1.00], n=36 | `2026-11-26-test-agent.md` | 137443fa |
+| Cross-team leaks 0 in 2 probes (leak_rate 0.00, n=2) | `2026-11-26-test-teamnote.md` | 43d1c43c |
+| Agent vs hybrid +0.49 [+0.39, +0.59], n=143 (dev, re-scored) | `2026-11-25-dev-agent-vs-hybrid-rescored.md` | f5badb84 vs a741a10a |
+| 543 questions, dev 147, test 396, 456 numeric | `load_golden('v2')` + `assign_split` (command output) | — |
+| 32 companies | Makefile `ingest-all` | — |
+| 15 ADRs | `ls docs/adr` | — |
